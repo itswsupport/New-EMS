@@ -4,6 +4,7 @@ import TimeSeries from "@/components/TimeSeries";
 import DemandBars from "@/components/DemandBars";
 import DataTable from "@/components/DataTable";
 import { Panel, Notice } from "@/components/Panel";
+import InfoDisclosure from "@/components/InfoDisclosure";
 import DbError from "@/components/DbError";
 import EmptyPlant from "@/components/EmptyPlant";
 import { fmt, rupees } from "@/lib/format";
@@ -132,52 +133,6 @@ export default async function CostDemand({
       <>
         <Filters title="Cost & Demand" range={rangeForUi} warnings={warnings} />
 
-        <Notice>
-          {multiIncomer ? (
-            <span>
-              <strong className="font-medium text-foreground">
-                One bill across all {rootIds.length} incomers, then allocated.
-              </strong>{" "}
-              The cost above is the combined energy of every incomer (
-              {rootIds.join(", ")}). Rows below apportion that same spend by each
-              incomer&apos;s energy share for internal chargeback — they are not
-              additional bills.
-            </span>
-          ) : soloMeter ? (
-            <span>
-              <strong className="font-medium text-foreground">
-                Cost is <code className="normal-case">{mainId}</code>&apos;s energy.
-              </strong>{" "}
-              It is the only meter shown for this plant, so the bill above is exactly its
-              consumption. There are no sub-meters to allocate it across yet — unhide or
-              add them once their hierarchy position is confirmed.
-            </span>
-          ) : (
-            <span>
-              <strong className="font-medium text-foreground">
-                One bill, allocated — not many bills added up.
-              </strong>{" "}
-              The utility meters <code className="normal-case">{mainId}</code>, so that is
-              the cost. Sub-meter rows below are that same cost apportioned by energy
-              share for internal chargeback; they are not additional spend.
-            </span>
-          )}
-        </Notice>
-
-        <Notice>
-          <span>
-            <strong className="font-medium text-foreground">
-              kVAh is derived as kWh ÷ PF
-            </strong>
-            , not from the meter&apos;s reactive counter.{" "}
-            <code className="normal-case">reactive_energy</code> currently reads the
-            capacitive register, which barely moves on an inductive plant, so the
-            textbook <code className="normal-case">sqrt(kWh² + kVArh²)</code> form
-            collapses to kWh. A flat ₹{TARIFF}/kVAh is also an energy proxy, not a
-            tariff — it excludes demand charges, TOD and duty.
-          </span>
-        </Notice>
-
         {rangeTouchesCorruptWindow(win) && (
           <Notice>
             <span>
@@ -194,7 +149,8 @@ export default async function CostDemand({
           <StatTile
             label={`Utility-billed cost — ${spanLabel}`}
             value={rupees(plantCost)}
-            span="col-span-12 lg:col-span-4"
+            help="What the plant's electricity costs for this period, billed on kVAh (the utility's energy unit). A single flat rate is used as an estimate — it leaves out demand charges, time-of-day rates and electricity tax."
+            span="col-span-12 lg:col-span-6"
             sub={`${fmt(plantKvah, 0)} kVAh at ₹${TARIFF}/kVAh · ${fmt(plantKwh, 0)} kWh ${
               multiIncomer ? `across ${rootIds.length} incomers` : "at the incomer"
             }`}
@@ -202,12 +158,17 @@ export default async function CostDemand({
 
           <Panel
             title={`Maximum demand — coincident, ${BLOCK_MIN}-minute blocks`}
-            span="col-span-12 lg:col-span-8"
+            help="Your highest sustained power draw, measured in half-hour blocks. The utility bills you on this peak and charges a penalty if you go over your contracted (sanctioned) limit — like a speed limit for power."
+            span="col-span-12 lg:col-span-6"
           >
             <DemandBars demand={demand} contractKva={CONTRACT} rootIds={rootIds} />
           </Panel>
 
-          <Panel title="Power factor" span="col-span-12 lg:col-span-7">
+          <Panel
+            title="Power factor"
+            help="How efficiently you use the power you draw. 1.0 is perfect; below 0.9 the utility charges a penalty. Like paying for the foam on a beer — you're billed for power that does no useful work."
+            span="col-span-12 lg:col-span-6"
+          >
             <TimeSeries
               id="pf-trend"
               tableHref={`/chart/pf${winQs ? `?${winQs}` : ""}`}
@@ -217,7 +178,7 @@ export default async function CostDemand({
               height={230}
               statLabel={bucketLabel(win)}
               showBand={false}
-              threshold={{ value: 0.9, label: "0.90 REFERENCE", tone: "warn" }}
+              threshold={{ value: 0.9, label: "KEEP ABOVE 0.90", tone: "warn" }}
             />
             <div className="mt-3">
               <DataTable columns={pfColumns} rows={pfRows} filterable={false} initialPageSize={10} exportName="ems_power_factor" />
@@ -226,7 +187,7 @@ export default async function CostDemand({
 
           <Panel
             title={soloMeter ? `Billed cost — ${spanLabel}` : `Cost allocation — ${spanLabel}`}
-            span="col-span-12 lg:col-span-5"
+            span="col-span-12 lg:col-span-6"
           >
             {soloMeter ? (
               <p className="text-[11.5px] leading-relaxed text-muted-foreground">
@@ -264,6 +225,38 @@ export default async function CostDemand({
             )}
           </Panel>
         </div>
+
+        {/* Methodology lives at the foot of the page — a quiet, collapsed reference
+            below the numbers, not a banner competing with them at the top. */}
+        <InfoDisclosure summary="How this cost & demand is calculated">
+          {multiIncomer ? (
+            <p>
+              <strong className="text-foreground">One bill across all {rootIds.length} incomers,
+              then allocated.</strong> The cost is the combined energy of every incomer
+              ({rootIds.join(", ")}); the rows above apportion that same spend by each
+              incomer&apos;s energy share for internal chargeback — not additional bills.
+            </p>
+          ) : soloMeter ? (
+            <p>
+              <strong className="text-foreground">Cost is {mainId}&apos;s energy.</strong> It is
+              the only meter shown for this plant, so the bill is exactly its consumption;
+              there are no sub-meters to allocate it across yet.
+            </p>
+          ) : (
+            <p>
+              <strong className="text-foreground">One bill, allocated — not many bills added
+              up.</strong> The utility meters {mainId}, so that is the cost; the sub-meter
+              rows apportion it by energy share for internal chargeback, not additional spend.
+            </p>
+          )}
+          <p>
+            <strong className="text-foreground">kVAh is derived as kWh ÷ PF</strong>, not the
+            meter&apos;s reactive counter (it reads the capacitive register and barely moves on
+            an inductive plant, so the textbook sqrt(kWh² + kVArh²) collapses to kWh). The flat
+            ₹{TARIFF}/kVAh is an energy proxy, not a tariff — it excludes demand charges, TOD
+            and duty.
+          </p>
+        </InfoDisclosure>
       </>
     );
   } catch (err) {

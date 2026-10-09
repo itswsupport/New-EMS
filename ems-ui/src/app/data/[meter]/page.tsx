@@ -8,6 +8,7 @@ import { fmt, istDateTime } from "@/lib/format";
 import { getTopology, type Topology } from "@/lib/topology";
 import { getSelectedPlant } from "@/lib/plant";
 import {
+  columnHeader,
   isSortKey,
   rangeTouchesCorruptWindow,
   RAW_COLUMNS,
@@ -20,7 +21,7 @@ import { numCell, textCell, timeCell, type DataColumn, type DataRow } from "@/li
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZES = [25, 50, 100, 200];
+const PAGE_SIZES = [25, 50, 100];
 
 export default async function DataTablePage({
   params,
@@ -43,7 +44,8 @@ export default async function DataTablePage({
   const winQs = windowParams(sp);
   const rangeForUi = typeof win === "string" ? win : "24h";
 
-  const page = Math.max(Number.parseInt(sp.page ?? "1", 10) || 1, 1);
+  // Bounded: an absurd ?page= would overflow the SQL OFFSET.
+  const page = Math.min(Math.max(Number.parseInt(sp.page ?? "1", 10) || 1, 1), 1_000_000);
   const wanted = Number.parseInt(sp.pageSize ?? "50", 10);
   const pageSize = PAGE_SIZES.includes(wanted) ? wanted : 50;
   const sort = isSortKey(sp.sort) ? (sp.sort as string) : "timestamp";
@@ -63,7 +65,7 @@ export default async function DataTablePage({
 
     const columns: DataColumn[] = RAW_COLUMNS.map((c) => ({
       key: c.key,
-      label: c.unit ? `${c.label} (${c.unit})` : c.label,
+      label: columnHeader(c),
       align: c.kind === "num" ? ("right" as const) : ("left" as const),
       preserveCase: c.kind === "text",
     }));

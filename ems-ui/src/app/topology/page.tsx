@@ -4,6 +4,7 @@ import Distribution from "@/components/Distribution";
 import TopologyEditor from "@/components/TopologyEditor";
 import DataTable from "@/components/DataTable";
 import { Panel, Notice } from "@/components/Panel";
+import InfoDisclosure from "@/components/InfoDisclosure";
 import DbError from "@/components/DbError";
 import { fmt } from "@/lib/format";
 import { numCell, textCell, type DataColumn, type DataRow } from "@/lib/datatable";
@@ -164,19 +165,6 @@ export default async function Topology({
       <>
         <Filters title="Device Tree" range={rangeForUi} warnings={warnings} />
 
-        <Notice>
-          <span>
-            <strong className="font-medium text-foreground">
-              Bound directly to the device registry.
-            </strong>{" "}
-            Every row below is a device in this plant&apos;s registry (the{" "}
-            <code className="normal-case">device</code> table) — the same source the
-            poller reads — so the hierarchy shown here is the hierarchy the platform
-            actually uses. A meter with no parent is an incomer, and its reading already
-            contains everything nested under it.
-          </span>
-        </Notice>
-
         {orphaned.length > 0 && (
           <Notice kind="error">
             <span>
@@ -249,11 +237,6 @@ export default async function Topology({
                 />
               ))}
             </div>
-            <p className="mt-2.5 text-[10.5px] leading-relaxed text-muted-foreground">
-              &quot;Today&quot; is each device&apos;s own consumption since 00:00 IST.
-              These do not add up to the plant total — a sub-meter&apos;s energy is
-              already counted inside its parent.
-            </p>
           </Panel>
 
           {parents.map((n, i) => (
@@ -278,6 +261,23 @@ export default async function Topology({
             <DataTable columns={regColumns} rows={regRows} initialPageSize={25} exportName="ems_register_map" />
           </Panel>
         </div>
+
+        {/* What this tree is bound to — a quiet, collapsed note at the foot, not an
+            always-on banner above the hierarchy it describes. */}
+        <InfoDisclosure summary="How this device tree is sourced">
+          <p>
+            <strong className="text-foreground">Bound directly to the device registry.</strong>{" "}
+            Every row above is a device in this plant&apos;s registry (the device table) — the same
+            source the poller reads — so the hierarchy shown here is the hierarchy the platform
+            actually uses. A meter with no parent is an incomer, and its reading already contains
+            everything nested under it.
+          </p>
+          <p>
+            <strong className="text-foreground">The &quot;Today&quot; column</strong> is each
+            device&apos;s own consumption since 00:00 IST. These do not add up to the plant total —
+            a sub-meter&apos;s energy is already counted inside its parent.
+          </p>
+        </InfoDisclosure>
       </>
     );
   } catch (err) {

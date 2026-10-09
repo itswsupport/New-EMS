@@ -52,7 +52,7 @@ export default function ServerDataTable({
       field: c.key,
       headerName: c.label,
       flex: 1,
-      minWidth: numeric ? 90 : 130,
+      minWidth: c.minWidth ?? (numeric ? 90 : 130),
       type: numeric ? "number" : "string",
       headerAlign: c.align ?? "left",
       align: c.align ?? "left",
@@ -101,9 +101,12 @@ export default function ServerDataTable({
           rowCount={rowCount}
           paginationModel={{ page: page - 1, pageSize }}
           sortModel={sort ? [{ field: sort, sort: dir }] : []}
+          // Highest-first on the first click, and no third "unsorted" state: the
+          // sort lives in the URL, so an empty model would leave the two disagreeing.
+          sortingOrder={["desc", "asc"]}
           onPaginationModelChange={onPage}
           onSortModelChange={onSort}
-          pageSizeOptions={[25, 50, 100, 200]}
+          pageSizeOptions={[25, 50, 100]}
           sx={{
             "& .MuiDataGrid-cell:focus, & .MuiDataGrid-cell:focus-within": { outline: "none" },
             "& .MuiDataGrid-columnHeader:focus, & .MuiDataGrid-columnHeader:focus-within": {

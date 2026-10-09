@@ -8,16 +8,20 @@ import type { PlantInfo } from "@/lib/topology";
 const PLANT_COOKIE = "ems_plant";
 
 /**
- * Plant switcher for the sidebar. Selection lives in a cookie (read server-side
- * by every page + the layout); changing it refreshes all server components so
- * the whole dashboard — tree, rollups, tables — re-scopes to the plant. With a
- * single plant it just shows the name.
+ * Plant switcher for the filter header. Selection lives in a cookie (read
+ * server-side by every page + the layout); changing it refreshes all server
+ * components so the whole dashboard — tree, rollups, tables — re-scopes to the
+ * plant. With a single plant it just shows the name.
  */
 export default function PlantSelect({ plants, selected }: { plants: PlantInfo[]; selected: string }) {
   const router = useRouter();
 
   if (plants.length <= 1) {
-    return <span className="text-[10px] leading-tight text-white/75">{plants[0]?.name ?? selected}</span>;
+    return (
+      <span className="text-[11px] font-medium text-foreground">
+        {plants[0]?.name ?? selected}
+      </span>
+    );
   }
 
   return (
@@ -28,10 +32,10 @@ export default function PlantSelect({ plants, selected }: { plants: PlantInfo[];
         document.cookie = `${PLANT_COOKIE}=${encodeURIComponent(e.target.value)};path=/;max-age=31536000`;
         router.refresh();
       }}
-      className="w-full rounded-sm border border-white/25 bg-white/10 px-1.5 py-1 text-[11px] text-white"
+      className="rounded-md border border-border bg-card px-2.5 py-1.5 text-[11px] text-foreground transition-colors hover:border-brand"
     >
       {plants.map((p) => (
-        <option key={p.id} value={p.id} className="text-foreground">
+        <option key={p.id} value={p.id}>
           {p.name}
         </option>
       ))}

@@ -36,8 +36,21 @@ services:
       NEXT_PUBLIC_CONTRACT_KVA: ${CONTRACT_KVA:-300}
       NEXT_PUBLIC_DEMAND_BLOCK_MINUTES: ${DEMAND_BLOCK_MINUTES:-30}
       NODE_ENV: production
+      # Daily shop-day e-mail (ems-ui/docs/email-digest.md). Off until all three
+      # of EMS_SMTP_USER, EMS_ALERT_TO and ./secrets/smtp_password.txt are set.
+      EMS_SMTP_HOST: ${EMS_SMTP_HOST:-smtp.office365.com}
+      EMS_SMTP_PORT: ${EMS_SMTP_PORT:-587}
+      EMS_SMTP_USER: ${EMS_SMTP_USER:-}
+      EMS_SMTP_PASSWORD_FILE: /run/secrets/smtp_password
+      EMS_ALERT_FROM: ${EMS_ALERT_FROM:-}
+      EMS_ALERT_TO: ${EMS_ALERT_TO:-}
+      EMS_DIGEST_TIME_IST: ${EMS_DIGEST_TIME_IST:-06:15}
+      EMS_ALERT_TOKEN: ${EMS_ALERT_TOKEN:-}
+      # The dashboard's address as people open it, for the link in the e-mail.
+      EMS_PUBLIC_URL: ${EMS_PUBLIC_URL:-}
     secrets:
       - database_url_ui
+      - smtp_password
     volumes:
       # Read-only, mirroring how the app service mounts it (docker-compose.yml).
       - ./config/devices.yaml:/app/config/devices.yaml:ro
@@ -58,3 +71,7 @@ services:
 secrets:
   database_url_ui:
     file: ./secrets/database_url_ui.txt
+  # Password (or app password) of the mailbox that sends the daily e-mail. The
+  # file must exist for the container to start; leave it empty to keep mail off.
+  smtp_password:
+    file: ./secrets/smtp_password.txt

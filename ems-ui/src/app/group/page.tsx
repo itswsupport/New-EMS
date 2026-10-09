@@ -1,6 +1,7 @@
 import StatTile from "@/components/StatTile";
 import DataTable from "@/components/DataTable";
 import { Panel, Notice } from "@/components/Panel";
+import InfoDisclosure from "@/components/InfoDisclosure";
 import DbError from "@/components/DbError";
 import { fmt } from "@/lib/format";
 import { numCell, textCell, type DataColumn, type DataRow } from "@/lib/datatable";
@@ -99,7 +100,12 @@ export default async function GroupDashboard() {
             ? `${fmt(r.peakKva, 0)} kVA` // sanctioned demand not confirmed
             : `${fmt(r.peakKva, 0)} / ${fmt(contract, 0)} kVA${pct === null ? "" : ` (${fmt(pct, 0)}%)`}`;
       return {
-        plant: textCell(r.plant.name),
+        // Slim blue chip (like the REF NO example) — the clickable target that
+        // opens this plant's Data Table.
+        plant: textCell(
+          r.plant.name,
+          "inline-block rounded-md bg-[#2980b9] px-2.5 py-0.5 text-[10.5px] font-medium leading-none text-white",
+        ),
         kw: numCell(r.kw, `${fmt(r.kw, 1)} kW`),
         kwh: numCell(r.kwhToday, `${fmt(r.kwhToday, 0)} kWh`),
         kvah: numCell(r.kvahToday, `${fmt(r.kvahToday, 0)} kVAh`),
@@ -112,18 +118,6 @@ export default async function GroupDashboard() {
     return (
       <>
         <Header tenant={plants[0].tenantName} />
-
-        <Notice>
-          <span>
-            <strong className="font-medium text-foreground">
-              Group view across all registered plants.
-            </strong>{" "}
-            Each row is one plant, rolled up from its own incomer(s) — energy and demand are
-            today (since 00:00 IST); load and power factor are live. Totals sum the plants; they
-            are not double-counted, because each plant&apos;s incomer already contains its
-            sub-meters. Switch the active plant from the selector in the sidebar.
-          </span>
-        </Notice>
 
         <div className="grid grid-cols-12 gap-3 pb-4">
           <StatTile label="Plants" value={String(plants.length)} span="col-span-6 lg:col-span-3" sub="Registered" />
@@ -158,9 +152,21 @@ export default async function GroupDashboard() {
               filterable={false}
               initialPageSize={25}
               exportName="ems_all_plants"
+              rowPlantIds={rollups.map((r) => r.plant.id)}
+              rowHeight={34}
             />
           </Panel>
         </div>
+
+        {/* Methodology at the foot — a quiet, collapsed note, not a banner. */}
+        <InfoDisclosure summary="How this summary is calculated">
+          <p>
+            <strong className="text-foreground">One row per registered plant,</strong> rolled up
+            from its own incomer(s) — energy and demand are today (since 00:00 IST); load and power
+            factor are live. Totals sum the plants; they are not double-counted, because each
+            plant&apos;s incomer already contains its sub-meters. Click a plant to open its Data Table.
+          </p>
+        </InfoDisclosure>
       </>
     );
   } catch (err) {
@@ -171,7 +177,7 @@ export default async function GroupDashboard() {
 function Header({ tenant }: { tenant: string }) {
   return (
     <div className="flex items-baseline justify-between py-4">
-      <h1 className="text-lg font-semibold">All Plants</h1>
+      <h1 className="text-lg font-semibold">Summary</h1>
       {tenant && (
         <span className="text-[11px] text-muted-foreground">{tenant} · live now / today (IST)</span>
       )}

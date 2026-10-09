@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Filters from "@/components/Filters";
 import TimeSeries from "@/components/TimeSeries";
 import { Panel } from "@/components/Panel";
@@ -48,25 +49,39 @@ export default async function Overview({
       );
     }
 
-    const meter = sp.meter && allIds.includes(sp.meter) ? sp.meter : (allIds[0] ?? "");
+    // ?meter is a CSV of selected meters (from the Filters multi-select); empty or
+    // unknown → all. The by-meter charts show the selection; the per-phase panels
+    // repeat once per selected meter.
+    const picked = (sp.meter ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .filter((id) => allIds.includes(id));
+    const shown = picked.length ? picked : allIds;
+    const meter = shown[0] ?? "";
 
-    if (sp.meter && !allIds.includes(sp.meter))
-      warnings.push(`Unknown meter "${sp.meter}" — showing ${meter}.`);
+    const [kw, kva, kvar, freq, pf, volts, ithd] = await Promise.all([
+      powerByMeter(plant, shown, win),
+      apparentPowerByMeter(plant, shown, win),
+      reactivePowerByMeter(plant, shown, win),
+      frequencyByMeter(plant, shown, win),
+      pfByMeter(plant, shown, win),
+      voltageByMeter(plant, shown, win),
+      currentThdByMeter(plant, shown, win),
+    ]);
 
-    const [kw, kva, kvar, freq, pf, volts, ithd, phaseV, phaseI, phaseP, phasePf] =
-      await Promise.all([
-        powerByMeter(plant, allIds, win),
-        apparentPowerByMeter(plant, allIds, win),
-        reactivePowerByMeter(plant, allIds, win),
-        frequencyByMeter(plant, allIds, win),
-        pfByMeter(plant, allIds, win),
-        voltageByMeter(plant, allIds, win),
-        currentThdByMeter(plant, allIds, win),
-        perPhaseVoltage(plant, win, meter),
-        perPhaseCurrent(plant, win, meter),
-        perPhaseActivePower(plant, win, meter),
-        perPhasePowerFactor(plant, win, meter),
-      ]);
+    // Per-phase detail for each selected meter — one set of 4 panels per meter.
+    const perPhase = await Promise.all(
+      shown.map(async (m) => {
+        const [v, i, p, pfx] = await Promise.all([
+          perPhaseVoltage(plant, win, m),
+          perPhaseCurrent(plant, win, m),
+          perPhaseActivePower(plant, win, m),
+          perPhasePowerFactor(plant, win, m),
+        ]);
+        return { meter: m, v, i, p, pf: pfx };
+      }),
+    );
 
     const stat = bucketLabel(win);
 
@@ -83,6 +98,7 @@ export default async function Overview({
         <div className="grid grid-cols-12 gap-3 pb-4">
           <Panel
             title="Active power by meter — incomer and sub-meters"
+            help="How much useful power (kW) each meter is drawing over time — the part of the electricity that actually does work."
             span="col-span-12 lg:col-span-6"
           >
             <TimeSeries
@@ -97,7 +113,11 @@ export default async function Overview({
             />
           </Panel>
 
-          <Panel title="Power factor by meter" span="col-span-12 lg:col-span-6">
+          <Panel
+            title="Power factor by meter"
+            help="How efficiently each meter uses the power it draws. 1.0 is perfect; below 0.9 the utility charges a penalty."
+            span="col-span-12 lg:col-span-6"
+          >
             <TimeSeries
               id="ov-pf"
               tableHref={`/chart/pf${winQs ? `?${winQs}` : ""}`}
@@ -107,11 +127,15 @@ export default async function Overview({
               height={210}
               statLabel={stat}
               showBand={false}
-              threshold={{ value: 0.9, label: "0.90 REFERENCE", tone: "warn" }}
+              threshold={{ value: 0.9, label: "KEEP ABOVE 0.90", tone: "warn" }}
             />
           </Panel>
 
-          <Panel title="Apparent power by meter (kVA)" span="col-span-12 lg:col-span-6">
+          <Panel
+            title="Apparent power by meter (kVA)"
+            help="The total power pulled from the grid (kVA), including the part that does no useful work. It is always at or above the active power (kW)."
+            span="col-span-12 lg:col-span-6"
+          >
             <TimeSeries
               id="ov-kva"
               tableHref={`/chart/apparent-power${winQs ? `?${winQs}` : ""}`}
@@ -124,7 +148,11 @@ export default async function Overview({
             />
           </Panel>
 
-          <Panel title="Reactive power by meter (kVAr, derived from kVA & kW)" span="col-span-12 lg:col-span-6">
+          <Panel
+            title="Reactive power by meter (kVAr, derived from kVA & kW)"
+            help="The 'non-working' part of the power (kVAr). It does no useful work but still loads the cables and drags down your power factor — mostly caused by motors."
+            span="col-span-12 lg:col-span-6"
+          >
             <TimeSeries
               id="ov-kvar"
               tableHref={`/chart/reactive-power${winQs ? `?${winQs}` : ""}`}
@@ -137,7 +165,11 @@ export default async function Overview({
             />
           </Panel>
 
-          <Panel title="Grid frequency by meter" span="col-span-12 lg:col-span-6">
+          <Panel
+            title="Grid frequency by meter"
+            help="How steady the grid supply is, measured in Hz. It should stay right at 50 Hz; drifting up or down points to a supply problem."
+            span="col-span-12 lg:col-span-6"
+          >
             <TimeSeries
               id="ov-freq"
               tableHref={`/chart/frequency${winQs ? `?${winQs}` : ""}`}
@@ -147,11 +179,15 @@ export default async function Overview({
               height={210}
               statLabel={stat}
               showBand={false}
-              threshold={{ value: 50, label: "50 Hz NOMINAL", tone: "good" }}
+              threshold={{ value: 50, label: "TARGET 50 Hz", tone: "good" }}
             />
           </Panel>
 
-          <Panel title="System average voltage by meter" span="col-span-12 lg:col-span-6">
+          <Panel
+            title="System average voltage by meter"
+            help="The supply voltage at each meter. It should stay close to its normal level; sustained highs or lows can damage equipment."
+            span="col-span-12 lg:col-span-6"
+          >
             <TimeSeries
               id="ov-v"
               tableHref={`/chart/voltage${winQs ? `?${winQs}` : ""}`}
@@ -164,7 +200,11 @@ export default async function Overview({
             />
           </Panel>
 
-          <Panel title="Current THD by meter" span="col-span-12 lg:col-span-6">
+          <Panel
+            title="Current THD by meter"
+            help="Distortion in the current your machines pull. This routinely runs high (20–40%) on equipment with electronics and is usually **not a problem by itself** — what matters is whether it distorts the supply voltage, so check Voltage THD instead."
+            span="col-span-12 lg:col-span-6"
+          >
             <TimeSeries
               id="ov-thd"
               tableHref={`/chart/current-thd${winQs ? `?${winQs}` : ""}`}
@@ -175,62 +215,65 @@ export default async function Overview({
               zeroBased
               statLabel={stat}
               showBand={false}
-              threshold={{ value: 8, label: "REFERENCE 8%", tone: "warn" }}
             />
           </Panel>
 
-          <Panel title={`Per-phase voltage — ${meter}`} span="col-span-12 lg:col-span-6">
-            <TimeSeries
-              id="ov-phv"
-              tableHref={`/chart/per-phase-voltage?meter=${meter}${winQs ? `&${winQs}` : ""}`}
-              series={phaseV}
-              unit="V"
-              decimals={1}
-              height={210}
-              statLabel={stat}
-              showBand={false}
-            />
-          </Panel>
+          {perPhase.map((pp) => (
+            <Fragment key={pp.meter}>
+              <Panel title={`Per-phase voltage — ${pp.meter}`} span="col-span-12 lg:col-span-6">
+                <TimeSeries
+                  id={`ov-phv-${pp.meter}`}
+                  tableHref={`/chart/per-phase-voltage?meter=${pp.meter}${winQs ? `&${winQs}` : ""}`}
+                  series={pp.v}
+                  unit="V"
+                  decimals={1}
+                  height={210}
+                  statLabel={stat}
+                  showBand={false}
+                />
+              </Panel>
 
-          <Panel title={`Per-phase current — ${meter}`} span="col-span-12 lg:col-span-6">
-            <TimeSeries
-              id="ov-phi"
-              tableHref={`/chart/per-phase-current?meter=${meter}${winQs ? `&${winQs}` : ""}`}
-              series={phaseI}
-              unit="A"
-              decimals={1}
-              height={210}
-              statLabel={stat}
-              showBand={false}
-            />
-          </Panel>
+              <Panel title={`Per-phase current — ${pp.meter}`} span="col-span-12 lg:col-span-6">
+                <TimeSeries
+                  id={`ov-phi-${pp.meter}`}
+                  tableHref={`/chart/per-phase-current?meter=${pp.meter}${winQs ? `&${winQs}` : ""}`}
+                  series={pp.i}
+                  unit="A"
+                  decimals={1}
+                  height={210}
+                  statLabel={stat}
+                  showBand={false}
+                />
+              </Panel>
 
-          <Panel title={`Per-phase active power — ${meter}`} span="col-span-12 lg:col-span-6">
-            <TimeSeries
-              id="ov-php"
-              tableHref={`/chart/per-phase-power?meter=${meter}${winQs ? `&${winQs}` : ""}`}
-              series={phaseP}
-              unit="kW"
-              decimals={1}
-              height={210}
-              statLabel={stat}
-              showBand={false}
-            />
-          </Panel>
+              <Panel title={`Per-phase active power — ${pp.meter}`} span="col-span-12 lg:col-span-6">
+                <TimeSeries
+                  id={`ov-php-${pp.meter}`}
+                  tableHref={`/chart/per-phase-power?meter=${pp.meter}${winQs ? `&${winQs}` : ""}`}
+                  series={pp.p}
+                  unit="kW"
+                  decimals={1}
+                  height={210}
+                  statLabel={stat}
+                  showBand={false}
+                />
+              </Panel>
 
-          <Panel title={`Per-phase power factor — ${meter}`} span="col-span-12 lg:col-span-6">
-            <TimeSeries
-              id="ov-phpf"
-              tableHref={`/chart/per-phase-pf?meter=${meter}${winQs ? `&${winQs}` : ""}`}
-              series={phasePf}
-              unit=""
-              decimals={3}
-              height={210}
-              statLabel={stat}
-              showBand={false}
-              threshold={{ value: 0.9, label: "0.90 REFERENCE", tone: "warn" }}
-            />
-          </Panel>
+              <Panel title={`Per-phase power factor — ${pp.meter}`} span="col-span-12 lg:col-span-6">
+                <TimeSeries
+                  id={`ov-phpf-${pp.meter}`}
+                  tableHref={`/chart/per-phase-pf?meter=${pp.meter}${winQs ? `&${winQs}` : ""}`}
+                  series={pp.pf}
+                  unit=""
+                  decimals={3}
+                  height={210}
+                  statLabel={stat}
+                  showBand={false}
+                  threshold={{ value: 0.9, label: "KEEP ABOVE 0.90", tone: "warn" }}
+                />
+              </Panel>
+            </Fragment>
+          ))}
         </div>
       </>
     );

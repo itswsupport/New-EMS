@@ -1,15 +1,19 @@
 import type { ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
+import HelpTip from "./HelpTip";
 
 /** Card shell — white surface, hairline border, radius from the shared token. */
 export function Panel({
   title,
   note,
+  help,
   span = "col-span-12 lg:col-span-6",
   children,
 }: {
   title: string;
   note?: string;
+  /** Plain-language explanation shown behind an ⓘ next to the title. */
+  help?: string;
   span?: string;
   children: ReactNode;
 }) {
@@ -19,6 +23,7 @@ export function Panel({
     >
       <h2 className="flex items-center gap-2 text-[11px] font-medium text-muted-foreground tracking-wide mb-3">
         {title}
+        {help && <HelpTip text={help} />}
         {note && (
           <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-normal text-bad normal-case">
             <TriangleAlert size={11} strokeWidth={2} />

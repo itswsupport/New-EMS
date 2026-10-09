@@ -1,8 +1,13 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { DataGrid, type GridColDef, type GridRenderCellParams } from "@mui/x-data-grid";
 import * as XLSX from "xlsx";
 import type { DataCell, DataColumn, DataRow } from "@/lib/datatable";
+
+// Kept in sync with PLANT_COOKIE in @/lib/plant (that file imports next/headers,
+// so a client component can't import it).
+const PLANT_COOKIE = "ems_plant";
 
 /**
  * MUI X Data Grid, themed to the app (see MuiProvider). Pages keep passing the
@@ -20,6 +25,8 @@ export default function DataTable({
   initialSortKey,
   initialDir = "asc",
   exportName,
+  rowPlantIds,
+  rowHeight,
 }: {
   columns: DataColumn[];
   rows: DataRow[];
@@ -28,7 +35,13 @@ export default function DataTable({
   initialSortKey?: string;
   initialDir?: "asc" | "desc";
   exportName?: string;
+  /** Aligned to `rows`: when provided, clicking a row switches the active plant to
+      that id and opens /data (a null entry makes that row non-clickable). */
+  rowPlantIds?: (string | null)[];
+  /** Override the (compact) row height — e.g. to give chip-styled cells room. */
+  rowHeight?: number;
 }) {
+  const router = useRouter();
   const gridColumns: GridColDef[] = columns.map((c) => {
     const numeric = c.align === "right";
     return {
@@ -53,7 +66,7 @@ export default function DataTable({
   const gridRows = rows.map((r, i) => ({ id: i, ...r }));
 
   const visible = Math.min(Math.max(rows.length, 1), initialPageSize);
-  const height = Math.min(640, 150 + visible * 36);
+  const height = Math.min(640, 150 + visible * (rowHeight ?? 36));
 
   const exportExcel = () => {
     const header = columns.map((c) => c.label);
@@ -89,9 +102,20 @@ export default function DataTable({
           rows={gridRows}
           columns={gridColumns}
           density="compact"
+          rowHeight={rowHeight}
           showToolbar={filterable}
           disableColumnMenu={!filterable}
           disableRowSelectionOnClick
+          onRowClick={
+            rowPlantIds
+              ? (params) => {
+                  const pid = rowPlantIds[Number(params.id)];
+                  if (!pid) return;
+                  document.cookie = `${PLANT_COOKIE}=${encodeURIComponent(pid)};path=/;max-age=31536000`;
+                  router.push("/data");
+                }
+              : undefined
+          }
           pageSizeOptions={[10, 25, 50, 100]}
           initialState={{
             pagination: { paginationModel: { pageSize: initialPageSize, page: 0 } },
@@ -104,6 +128,7 @@ export default function DataTable({
             "& .MuiDataGrid-columnHeader:focus, & .MuiDataGrid-columnHeader:focus-within": {
               outline: "none",
             },
+            ...(rowPlantIds ? { "& .MuiDataGrid-row": { cursor: "pointer" } } : {}),
           }}
         />
       </div>

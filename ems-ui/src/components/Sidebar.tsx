@@ -1,46 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Activity, BadgeIndianRupee, Bell, Building2, Gauge, LayoutGrid, Network, Table, Zap } from "lucide-react";
-import MeterTree, { type TreeNode } from "./MeterTree";
-import PlantSelect from "./PlantSelect";
-import type { PlantInfo } from "@/lib/topology";
+import { usePathname, useSearchParams } from "next/navigation";
+import { LayoutGrid, Mail, Network, Table, Zap } from "lucide-react";
 
-const LINKS = [
-  { href: "/", label: "Plant Rollup", Icon: Activity },
-  { href: "/alarms", label: "Alarms", Icon: Bell },
-  { href: "/cost", label: "Cost & Demand", Icon: BadgeIndianRupee },
-  { href: "/power-quality", label: "Power Quality", Icon: Gauge },
+const MAIN_LINKS = [
   { href: "/overview", label: "Overview", Icon: LayoutGrid },
+  { href: "/readings", label: "Readings", Icon: Table },
+];
+// Admin group — device/config management + cross-plant views. The per-plant Data
+// Table is reached by clicking a plant in All Plants, not a standalone nav item.
+const ADMIN_LINKS = [
   { href: "/topology", label: "Device Tree", Icon: Network },
-  { href: "/data", label: "Data Table", Icon: Table },
-  { href: "/group", label: "All Plants", Icon: Building2 },
+  { href: "/alerts", label: "E-mail alerts", Icon: Mail },
 ];
 
-export default function Sidebar({
-  tree = [],
-  live = {},
-  plants = [],
-  selectedPlant = "",
-  tenantName = "Rucha Engineers",
-}: {
-  tree?: TreeNode[];
-  live?: Record<string, number | null>;
-  plants?: PlantInfo[];
-  selectedPlant?: string;
-  tenantName?: string;
-}) {
+export default function Sidebar({ tenantName = "Rucha Engineers" }: { tenantName?: string }) {
   const path = usePathname();
   const params = useSearchParams();
-  const router = useRouter();
   const qs = params.toString();
-  const selected = params.get("meter") ?? undefined;
 
-  const selectMeter = (id: string) => {
-    const p = new URLSearchParams(qs);
-    p.set("meter", id);
-    router.push(`${path}?${p.toString()}`);
+  const NavLink = ({ href, label, Icon }: { href: string; label: string; Icon: typeof Network }) => {
+    const active = href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
+    return (
+      <Link
+        href={qs ? `${href}?${qs}` : href}
+        aria-current={active ? "page" : undefined}
+        className={`flex items-center gap-2.5 border-l-[3px] py-2.5 pl-[13px] pr-4 text-[12px] font-normal transition-colors ${
+          active ? "border-white bg-white/20" : "border-transparent hover:bg-white/10"
+        }`}
+      >
+        <Icon size={14} strokeWidth={2} className="shrink-0" />
+        {label}
+      </Link>
+    );
   };
 
   return (
@@ -53,37 +46,19 @@ export default function Sidebar({
           <Zap size={16} strokeWidth={2.2} />
           <span className="text-[13px] font-medium tracking-wide">EMS</span>
         </div>
-        <p className="mt-1 mb-1.5 text-[10px] leading-tight text-white/75">{tenantName}</p>
-        <PlantSelect plants={plants} selected={selectedPlant} />
+        <p className="mt-1 text-[10px] leading-tight text-white/75">{tenantName}</p>
       </div>
 
       <nav className="py-2">
-        {LINKS.map(({ href, label, Icon }) => {
-          const active =
-            href === "/" ? path === "/" : path === href || path.startsWith(href + "/");
-          return (
-            <Link
-              key={href}
-              href={qs ? `${href}?${qs}` : href}
-              aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-2.5 border-l-[3px] py-2.5 pl-[13px] pr-4 text-[12px] font-normal transition-colors ${
-                active ? "border-white bg-white/20" : "border-transparent hover:bg-white/10"
-              }`}
-            >
-              <Icon size={14} strokeWidth={2} className="shrink-0" />
-              {label}
-            </Link>
-          );
-        })}
+        {MAIN_LINKS.map((l) => (
+          <NavLink key={l.href} {...l} />
+        ))}
+
+        <p className="px-4 pb-1 pt-3 text-[9.5px] tracking-wider text-white/50">Admin</p>
+        {ADMIN_LINKS.map((l) => (
+          <NavLink key={l.href} {...l} />
+        ))}
       </nav>
-
-      {tree.length > 0 && (
-        <MeterTree nodes={tree} values={live} selected={selected} onSelect={selectMeter} />
-      )}
-
-      <div className="mt-auto border-t border-white/20 px-4 py-3 text-[10px] leading-relaxed text-white/70">
-        Modbus via X5050
-      </div>
     </aside>
   );
 }

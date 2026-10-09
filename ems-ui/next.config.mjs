@@ -5,7 +5,7 @@ const nextConfig = {
   // where Next 15.1 then fails to emit their vendor chunk.
   // xlsx is used server-side (the Excel export route) via Node require, and
   // client-side (the in-grid export) via the bundler.
-  serverExternalPackages: ["pg", "yaml", "xlsx"],
+  serverExternalPackages: ["pg", "yaml", "xlsx", "nodemailer"],
   // Same failure mode, but lucide-react is client-side so it has to be transpiled
   // rather than externalised.
   transpilePackages: ["lucide-react"],

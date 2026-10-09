@@ -25,7 +25,9 @@ export const RANGES = {
 export type RangeKey = keyof typeof RANGES;
 
 export function isRange(v: string | undefined): v is RangeKey {
-  return !!v && v in RANGES;
+  // Own keys only: `in` also accepts "constructor", "toString" and friends from
+  // the prototype, which then resolve to no range at all.
+  return !!v && Object.prototype.hasOwnProperty.call(RANGES, v);
 }
 
 /* ---- Time window: a preset range OR an explicit from→to span -------------- */
@@ -119,7 +121,11 @@ export function winLabel(win: Win): string {
 function parseIstLocal(v: string | undefined): Date | null {
   if (!v || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)) return null;
   const d = new Date(`${v}:00+05:30`);
-  return Number.isNaN(d.getTime()) ? null : d;
+  if (Number.isNaN(d.getTime())) return null;
+  // A hand-edited URL can carry year 0000, which toISOString() renders as a
+  // signed year Postgres rejects. No telemetry exists outside this band anyway.
+  const year = d.getUTCFullYear();
+  return year >= 2000 && year <= 2100 ? d : null;
 }
 
 /**
@@ -321,6 +327,46 @@ export async function plantEnergyKvah(
     kvah += pf && pf > 0 ? k / pf : k;
   }
   return any ? { kwh, kvah } : { kwh: null, kvah: null };
+}
+
+export type HourlyPoint = { hour: string; label: string; kwh: number | null };
+
+/**
+ * Energy consumed per clock-hour over the last 24 hours — one value per IST hour,
+ * summed across the incomer set (the plant total). Same spike-filtered
+ * sum-of-increments as the energy totals (see ROBUST_KWH), just bucketed by the
+ * IST hour of each sample, so a glitch can't inflate a bar. For an at-a-glance
+ * "how much did we use each hour" view. `hour` is a sortable IST key; `label` is
+ * the hour of day (00–23) for the axis.
+ */
+export async function hourlyConsumption(
+  plantId: string,
+  rootIds: string[],
+): Promise<HourlyPoint[]> {
+  if (!rootIds.length) return [];
+  const rows = await q<{ hour: string; label: string; kwh: string | number | null }>(
+    `WITH d AS (
+       SELECT date_trunc('hour', "timestamp" AT TIME ZONE 'Asia/Kolkata') AS ist_hour,
+              active_energy - lag(active_energy)
+                OVER (PARTITION BY device_id ORDER BY "timestamp") AS ae_delta,
+              extract(epoch from ("timestamp" - lag("timestamp")
+                OVER (PARTITION BY device_id ORDER BY "timestamp"))) AS ae_dt
+         FROM energy_telemetry
+        WHERE "timestamp" >= now() - interval '24 hours'
+          AND device_id = ANY($1) AND plant_id = $2 AND active_energy IS NOT NULL
+     )
+     SELECT to_char(ist_hour, 'YYYY-MM-DD"T"HH24:00') AS hour,
+            to_char(ist_hour, 'HH24')                 AS label,
+            sum(ae_delta) FILTER (
+              WHERE ae_delta >= 0 AND ae_delta <= ${ENERGY_RATE_CAP_W} * ae_dt / 3600.0
+            ) / 1000.0 AS kwh
+       FROM d
+      WHERE ist_hour IS NOT NULL
+      GROUP BY ist_hour
+      ORDER BY ist_hour`,
+    [rootIds, plantId],
+  );
+  return rows.map((r) => ({ hour: r.hour, label: r.label, kwh: num(r.kwh) }));
 }
 
 /**
@@ -1084,13 +1130,20 @@ export function rawNumber(col: RawColumn, v: unknown): number | null {
   return n === null ? null : n * (col.scale ?? 1);
 }
 
+/** Column heading with its unit — without the "kW (kW)" echo when the label
+ *  already is the unit. */
+export function columnHeader(c: RawColumn): string {
+  return c.unit && c.unit !== c.label ? `${c.label} (${c.unit})` : c.label;
+}
+
 /** Build a whitelisted ORDER BY. Unknown keys fall back to timestamp DESC. */
 function rawOrderBy(sort: string | undefined, dir: string | undefined): string {
   const key = isSortKey(sort) ? (sort as string) : "timestamp";
   const col = RAW_BY_KEY.get(key)!.col;
   const d: SortDir = dir === "asc" ? "asc" : "desc";
-  // A timestamp tiebreak keeps paging stable when the sort column ties.
-  const tiebreak = col === "timestamp" ? "" : `, "timestamp" DESC`;
+  // A timestamp tiebreak keeps paging stable when the sort column ties. Empty
+  // readings go last either way — Postgres would otherwise put them first on DESC.
+  const tiebreak = col === "timestamp" ? "" : ` NULLS LAST, "timestamp" DESC`;
   return `ORDER BY "${col}" ${d}${tiebreak}`;
 }
 
@@ -1149,3 +1202,219 @@ export async function telemetryRowsForExport(
   const capped = rows.length > cap;
   return { rows: capped ? rows.slice(0, cap) : rows, capped, cap };
 }
+
+/* ---- All-meters readings table (the "Readings" tab) ----------------------- *
+ * Same raw rows as telemetryRows but across every selected meter at once, each
+ * row tagged with its meter, in the column order the shop floor asked for
+ * (kW, kVA, kVAr, MD, PF, THD, then voltage/current/…). `maximum_demand` is the
+ * meter's own stored peak register (VA → kVA); it is near-constant per row.
+ * ------------------------------------------------------------------------- */
+export const ALL_COLUMNS: readonly RawColumn[] = [
+  { key: "meter", col: "device_id", label: "Meter", unit: "", kind: "text" },
+  { key: "timestamp", col: "timestamp", label: "Time", unit: "IST", kind: "time" },
+  { key: "active_power", col: "active_power", label: "kW", unit: "kW", kind: "num", scale: 0.001, decimals: 2 },
+  { key: "apparent_power", col: "apparent_power", label: "kVA", unit: "kVA", kind: "num", scale: 0.001, decimals: 2 },
+  { key: "reactive_power", col: "reactive_power", label: "kVAr (raw reg)", unit: "kVAr", kind: "num", scale: 0.001, decimals: 2 },
+  { key: "maximum_demand", col: "maximum_demand", label: "MD", unit: "kVA", kind: "num", scale: 0.001, decimals: 1 },
+  { key: "power_factor", col: "power_factor", label: "PF", unit: "", kind: "num", decimals: 3 },
+  { key: "voltage_thd", col: "voltage_thd", label: "V-THD", unit: "%", kind: "num", decimals: 1 },
+  { key: "current_thd", col: "current_thd", label: "I-THD", unit: "%", kind: "num", decimals: 1 },
+  { key: "voltage", col: "voltage", label: "V", unit: "V", kind: "num", decimals: 1 },
+  { key: "current", col: "current", label: "A", unit: "A", kind: "num", decimals: 1 },
+  { key: "frequency", col: "frequency", label: "Freq", unit: "Hz", kind: "num", decimals: 2 },
+  { key: "active_energy", col: "active_energy", label: "Energy", unit: "kWh", kind: "num", scale: 0.001, decimals: 1 },
+] as const;
+
+const ALL_BY_KEY = new Map(ALL_COLUMNS.map((c) => [c.key, c]));
+const ALL_SELECT = ALL_COLUMNS.map((c) => `"${c.col}"`).join(", ");
+
+export function isAllSortKey(v: string | undefined): boolean {
+  return !!v && ALL_BY_KEY.has(v);
+}
+
+/** Whitelisted ORDER BY for the all-meters table, with a stable paging tiebreak. */
+function allOrderBy(sort: string | undefined, dir: string | undefined): string {
+  const key = isAllSortKey(sort) ? (sort as string) : "timestamp";
+  const col = ALL_BY_KEY.get(key)!.col;
+  const d: SortDir = dir === "asc" ? "asc" : "desc";
+  const tiebreak =
+    col === "timestamp" ? `, "device_id" ASC` : ` NULLS LAST, "timestamp" DESC, "device_id" ASC`;
+  return `ORDER BY "${col}" ${d}${tiebreak}`;
+}
+
+/** One page of raw readings across several devices, plus the total row count. */
+export async function telemetryRowsAll(
+  plantId: string,
+  deviceIds: string[],
+  win: Win,
+  opts: RawPageOpts = {},
+): Promise<{ rows: RawRow[]; total: number }> {
+  if (!deviceIds.length) return { rows: [], total: 0 };
+  const { clause } = resolveWin(win);
+  const pageSize = Math.min(Math.max(opts.pageSize ?? 50, 1), 500);
+  const page = Math.max(opts.page ?? 1, 1);
+
+  const rows = await q<RawRow>(
+    `SELECT ${ALL_SELECT}
+       FROM energy_telemetry
+      WHERE ${clause} AND device_id = ANY($1) AND plant_id = $4
+      ${allOrderBy(opts.sort, opts.dir)}
+      LIMIT $2 OFFSET $3`,
+    [deviceIds, pageSize, (page - 1) * pageSize, plantId],
+  );
+  const [c] = await q<{ n: string }>(
+    `SELECT count(*) AS n
+       FROM energy_telemetry
+      WHERE ${clause} AND device_id = ANY($1) AND plant_id = $2`,
+    [deviceIds, plantId],
+  );
+  return { rows, total: Number(c?.n ?? 0) };
+}
+
+/* ---- 15-minute blocks (the "Readings" load survey) ------------------------- *
+ * One row per meter per 15-minute block. Every part of the Readings page — the
+ * table, the per-meter high/low, the charts and the Excel export — is derived
+ * from this ONE result (see lib/readings.ts), so they cannot disagree and the
+ * window is scanned once per request instead of once per panel.
+ *
+ * `n` is the number of power samples behind the averages. A block that is still
+ * filling, or that lost samples to a comms gap, is not a full 15-minute average,
+ * and the caller has to be able to say so. BAD-quality rows are excluded and the
+ * power columns are sanity-clamped, the same as the charts elsewhere.
+ *
+ * Power factor is LOAD-WEIGHTED (sum P / sum(P/PF)), never a naive avg(PF); its
+ * two sums are returned so a whole-window PF can be re-derived exactly. kVAr is
+ * derived from the block's average S and P.
+ * ------------------------------------------------------------------------- */
+
+/** 06:00 IST of the current shift-day — yesterday's 06:00 if it isn't 06:00 yet.
+ *  The default window for the Readings page (shop day starts at 6 am). */
+export function istDayStart6am(): Date {
+  const sixToday = new Date(istDayStartTs().getTime() + 6 * 3600_000);
+  return new Date() < sixToday ? new Date(sixToday.getTime() - 24 * 3600_000) : sixToday;
+}
+
+export const BLOCK_SECONDS = 900;
+/** The longest span of 15-minute blocks one view or export covers. */
+export const BLOCK_WINDOW_MAX_DAYS = 35;
+
+export type Block = {
+  meter: string;
+  /** Block start (ISO instant). Epoch-aligned, which lands on IST :00/:15/:30/:45. */
+  t: string;
+  /** Power samples received in the block — the basis for its coverage figure. */
+  n: number;
+  kw: number | null;
+  kva: number | null;
+  kvar: number | null;
+  /** Highest single reading inside the block: a momentary peak, NOT demand. */
+  peakKva: number | null;
+  pf: number | null;
+  /** Load-weighted PF = pfNum / pfDen; summing both over blocks gives a window PF. */
+  pfNum: number | null;
+  pfDen: number | null;
+  vthd: number | null;
+  ithd: number | null;
+  v: number | null;
+  a: number | null;
+  freq: number | null;
+};
+
+/**
+ * Every 15-minute block in the window for the given meters, newest first.
+ *
+ * At most BLOCK_WINDOW_MAX_DAYS of blocks (a billing month and a margin), and at
+ * most `cap` rows. A longer window is shortened BEFORE it is scanned — only its
+ * newest part is read — so the database's work is bounded by what can be shown;
+ * `capped` says so and `coveredFrom` is where the part read starts. (Trimming the
+ * result afterwards would still aggregate the whole range first: ~17 s for 70 days.)
+ */
+export async function telemetryBlocks(
+  plantId: string,
+  deviceIds: string[],
+  fromTs: Date,
+  toTs: Date,
+  cap = 30_000,
+): Promise<{ blocks: Block[]; capped: boolean; coveredFrom: Date }> {
+  if (!deviceIds.length) return { blocks: [], capped: false, coveredFrom: fromTs };
+
+  // The window is widened to whole blocks: every block that overlaps it is read
+  // in full. Otherwise a window that starts or ends mid-block (any rolling
+  // preset does) would show its edge blocks as short of samples when nothing is
+  // missing. The upper bound is exclusive, so "06:00 → 06:00" does not open a
+  // new block for one sample stamped exactly on the closing boundary.
+  //
+  // The caller resolves the window to instants ONCE and passes them here, and
+  // works out which blocks it expects from the same instants — two readings of
+  // the clock (or the database's own now()) could disagree across a boundary.
+  // Both bounds are machine-generated ISO strings, and they only change every 15
+  // minutes, so a long window still hits the query cache between refreshes.
+  const blockMs = BLOCK_SECONDS * 1000;
+  const iso = (ms: number) => `'${new Date(ms).toISOString()}'::timestamptz`;
+  const wantedMs = Math.floor(fromTs.getTime() / blockMs) * blockMs;
+  const upperMs = Math.ceil(toTs.getTime() / blockMs) * blockMs;
+  // One row per meter per block, so this many blocks back is all the limits allow.
+  const blocksPerMeter = Math.max(
+    1,
+    Math.min(Math.floor(cap / deviceIds.length), (BLOCK_WINDOW_MAX_DAYS * 86_400) / BLOCK_SECONDS),
+  );
+  const lowerMs = Math.max(wantedMs, upperMs - blocksPerMeter * blockMs);
+  const capped = lowerMs > wantedMs;
+  const lower = iso(lowerMs);
+  const upper = iso(upperMs);
+
+  const P = sane("active_power", -1000000000, 1000000000);
+  const S = sane("apparent_power", 0, 1000000000);
+  // CASE rather than an aggregate FILTER: a FILTERed aggregate has mis-planned on
+  // this hypertable before (count(DISTINCT) FILTER returned 0).
+  const PF_OK = `power_factor > 0 AND power_factor <= 1.05`;
+
+  const rows = await q<Record<string, unknown>>(
+    `SELECT device_id,
+            to_timestamp(floor(extract(epoch from "timestamp") / ${BLOCK_SECONDS}) * ${BLOCK_SECONDS}) AS block,
+            count(${P}) AS n,
+            avg(${P}) / 1000.0 AS kw,
+            avg(${S}) / 1000.0 AS kva,
+            CASE WHEN avg(${S}) IS NOT NULL AND avg(${P}) IS NOT NULL
+                 THEN sqrt(greatest(avg(${S}) ^ 2 - avg(${P}) ^ 2, 0)) / 1000.0 END AS kvar,
+            max(${S}) / 1000.0 AS peak_kva,
+            sum(CASE WHEN ${PF_OK} THEN ${P} END) AS pf_num,
+            sum(CASE WHEN ${PF_OK} THEN ${P} / power_factor END) AS pf_den,
+            avg(${sane("voltage_thd", 0, 100)}) AS vthd,
+            avg(${sane("current_thd", 0, 1000)}) AS ithd,
+            avg(${sane("voltage", 0, 1000)}) AS v,
+            avg(${sane("current", 0, 1000000)}) AS a,
+            avg(${sane("frequency", 40, 70)}) AS freq
+       FROM energy_telemetry
+      WHERE "timestamp" >= ${lower} AND "timestamp" < ${upper}
+        AND device_id = ANY($1) AND plant_id = $2 AND quality <> 'BAD'
+      GROUP BY 1, 2
+      ORDER BY 2 DESC, 1`,
+    [deviceIds, plantId],
+  );
+
+  const blocks = rows.map((r): Block => {
+    const pfNum = num(r.pf_num);
+    const pfDen = num(r.pf_den);
+    return {
+      meter: String(r.device_id),
+      t: new Date(r.block as Date).toISOString(),
+      n: Number(r.n ?? 0),
+      kw: num(r.kw),
+      kva: num(r.kva),
+      kvar: num(r.kvar),
+      peakKva: num(r.peak_kva),
+      // Capped at 1: the accepted band reaches 1.05 to tolerate meter rounding.
+      pf: pfNum !== null && pfDen !== null && pfDen > 0 ? Math.min(pfNum / pfDen, 1) : null,
+      pfNum,
+      pfDen,
+      vthd: num(r.vthd),
+      ithd: num(r.ithd),
+      v: num(r.v),
+      a: num(r.a),
+      freq: num(r.freq),
+    };
+  });
+  return { blocks, capped, coveredFrom: capped ? new Date(lowerMs) : fromTs };
+}
+

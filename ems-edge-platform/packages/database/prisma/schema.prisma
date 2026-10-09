@@ -104,9 +104,27 @@ model Plant {
   tenant         Tenant            @relation(fields: [tenantId], references: [id])
   devices        Device[]
   telemetry      EnergyTelemetry[]
+  alertSettings  AlertSettings?
 
   @@index([tenantId], name: "idx_plant_tenant")
   @@map("plant")
+}
+
+/// Per-plant settings for the dashboard's daily e-mail (recipients, send time,
+/// alert limits). Edited on the dashboard's "E-mail alerts" page; no row means
+/// the server defaults apply. The sending mailbox stays in the environment.
+model AlertSettings {
+  plantId        String   @id @map("plant_id")
+  enabled        Boolean  @default(true)
+  recipients     String   @default("")
+  sendTimeIst    String   @default("06:15") @map("send_time_ist")
+  pfMin          Decimal  @default(0.900) @map("pf_min") @db.Decimal(4, 3)
+  offlineMinutes Int      @default(30) @map("offline_minutes")
+  updatedAt      DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  plant          Plant    @relation(fields: [plantId], references: [id], onDelete: Cascade)
+
+  @@map("alert_settings")
 }
 
 /// The device registry — the DB source of truth for meters. Folds in both the

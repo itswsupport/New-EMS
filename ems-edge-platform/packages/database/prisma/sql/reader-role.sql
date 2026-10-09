@@ -27,9 +27,13 @@ GRANT SELECT ON energy_telemetry, plant, tenant, device TO ems_reader;
 -- telemetry_15min exists only after the Timescale cutover; ignore the error if not.
 GRANT SELECT ON telemetry_15min TO ems_reader;
 
--- The Device Tree editor is the ONLY write path in the UI — it mutates `device`
--- (rename / hide / re-parent / add / remove). Grant just that, nothing else.
+-- The UI's write paths: the Device Tree editor mutates `device` (rename / hide /
+-- re-parent / add / remove), and the E-mail alerts page edits `alert_settings`
+-- plus the plant's contract demand. Grant just those, nothing else.
 GRANT INSERT, UPDATE, DELETE ON device TO ems_reader;
+-- alert_settings exists from migration 0008 onwards; ignore the error if not.
+GRANT SELECT, INSERT, UPDATE ON alert_settings TO ems_reader;
+GRANT UPDATE (contract_kva) ON plant TO ems_reader;
 
 -- Deliberately NOT granted: every other table, ALL DDL, and superuser — so a
 -- compromised dashboard cannot drop/alter tables, read server files, or execute

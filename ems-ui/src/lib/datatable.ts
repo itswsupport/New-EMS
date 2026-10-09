@@ -12,6 +12,8 @@ export interface DataColumn {
   align?: "left" | "right";
   /** Preserve case — global CSS uppercases display text by default. */
   preserveCase?: boolean;
+  /** Narrowest the column may get (px); wide tables use it to fit a laptop. */
+  minWidth?: number;
 }
 
 export interface DataCell {

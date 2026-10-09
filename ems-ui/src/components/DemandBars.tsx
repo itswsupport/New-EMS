@@ -59,18 +59,21 @@ export default function DemandBars({
         </span>
       </div>
 
-      <div className="relative mb-1.5 h-3.5 overflow-hidden rounded-[3px] bg-secondary">
-        <div
-          className="absolute inset-y-0 left-0 rounded-r-[3px]"
-          style={{ width: pos(kva ?? 0), background: valueColor }}
-        />
-        {hasContract && (
+      {/* The bar is a fill-against-a-scale; with no contract there is nothing to
+          scale against, so a full-width solid bar just reads as broken. Draw it
+          only when a contract exists — otherwise the number alone carries it. */}
+      {hasContract && (
+        <div className="relative mb-1.5 h-3.5 overflow-hidden rounded-[3px] bg-secondary">
+          <div
+            className="absolute inset-y-0 left-0 rounded-r-[3px]"
+            style={{ width: pos(kva ?? 0), background: valueColor }}
+          />
           <div
             className="absolute -top-1 -bottom-1 w-0.5 bg-foreground"
             style={{ left: pos(contractKva!) }}
           />
-        )}
-      </div>
+        </div>
+      )}
 
       <p className="text-[10.5px] text-muted-foreground">
         Peak block <b className="font-medium text-foreground">{istBlock(demand.atBlock)} IST</b>.

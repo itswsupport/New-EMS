@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import HelpTip from "./HelpTip";
 
 export type Tone = "good" | "warn" | "crit" | "plain";
 
@@ -20,6 +21,7 @@ export default function StatTile({
   sub,
   tone = "plain",
   status,
+  help,
   span = "col-span-12 sm:col-span-6 xl:col-span-3",
 }: {
   label: string;
@@ -28,6 +30,8 @@ export default function StatTile({
   sub?: ReactNode;
   tone?: Tone;
   status?: string;
+  /** Plain-language explanation shown behind an ⓘ next to the label. */
+  help?: string;
   span?: string;
 }) {
   const color = TONE[tone];
@@ -36,8 +40,9 @@ export default function StatTile({
     <section
       className={`${span} bg-card border border-border rounded-lg p-4 min-w-0`}
     >
-      <h2 className="text-[11px] font-medium text-muted-foreground tracking-wide">
+      <h2 className="flex items-center gap-2 text-[11px] font-medium text-muted-foreground tracking-wide">
         {label}
+        {help && <HelpTip text={help} />}
       </h2>
 
       <div className="mt-2.5 flex items-baseline gap-1.5 tnum">

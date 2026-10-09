@@ -76,6 +76,7 @@ export default function TimeSeries({
   zeroBased = false,
   statLabel,
   showBand = true,
+  legendStat = "peak",
   id,
   tableHref,
   hideExpand = false,
@@ -89,6 +90,9 @@ export default function TimeSeries({
   /** e.g. "10-min mean" — says which statistic the line is. */
   statLabel?: string;
   showBand?: boolean;
+  /** Which extreme the legend quotes. Power factor is judged by its low, so a
+      "peak" of 1.000 there says nothing; voltage can stray either way ("both"). */
+  legendStat?: "peak" | "low" | "both";
   id: string;
   /** When set, the top "Expand" control opens this dynamic page instead of
       toggling the table inline — see src/app/chart/[metric]. */
@@ -258,7 +262,8 @@ export default function TimeSeries({
             <desc id={`${id}-desc`}>
               {series.map((s) => s.name).join(", ")} over time
               {unit ? `, in ${unit}` : ""}
-              {statLabel ? `, shown as ${statLabel} with the min-max range shaded` : ""}
+              {statLabel ? `, shown as ${statLabel}` : ""}
+              {statLabel && band ? " with the min-max range shaded" : ""}
             </desc>
 
             {ticks.map((t) => (
@@ -344,6 +349,25 @@ export default function TimeSeries({
               />
             ))}
 
+            {/* A reading with a gap on both sides has no segment to draw; mark it
+                with a dot so it is not invisible while the legend still quotes it. */}
+            {series.map((s, si) =>
+              s.points.map((p, i) => {
+                const has = (q?: { v: number | null }) =>
+                  !!q && q.v !== null && Number.isFinite(q.v);
+                if (!has(p) || has(s.points[i - 1]) || has(s.points[i + 1])) return null;
+                return (
+                  <circle
+                    key={`${s.name}-${i}`}
+                    cx={x(i)}
+                    cy={y(p.v as number)}
+                    r={2}
+                    fill={SLOTS[si % SLOTS.length]}
+                  />
+                );
+              }),
+            )}
+
             {hover !== null && (
               <>
                 <line
@@ -388,7 +412,7 @@ export default function TimeSeries({
               return (
                 <div className="flex items-center gap-2 text-muted-foreground" key={s.name}>
                   <span
-                    className="inline-block h-0.5 w-2.5 rounded-full"
+                    className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ background: SLOTS[si % SLOTS.length] }}
                   />
                   {s.name}
@@ -415,13 +439,17 @@ export default function TimeSeries({
       <div className="mt-2.5 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-border pt-2.5">
         {series.map((s, si) => {
           const means = s.points.map((p) => p.v).filter((v): v is number => v !== null);
-          const highs = s.points.map((p) => p.hi ?? p.v).filter((v): v is number => v !== null);
+          const ends = (key: "lo" | "hi") =>
+            s.points.map((p) => p[key] ?? p.v).filter((v): v is number => v !== null);
+          const lows = ends("lo");
+          const highs = ends("hi");
           const last = means.length ? means[means.length - 1] : null;
+          const low = lows.length ? Math.min(...lows) : null;
           const peak = highs.length ? Math.max(...highs) : null;
           return (
             <span className="flex items-baseline gap-1.5 text-[11px] tnum" key={s.name}>
               <span
-                className="inline-block h-0.5 w-2.5 -translate-y-0.75 rounded-full"
+                className="inline-block h-2.5 w-2.5 self-center rounded-full"
                 style={{ background: SLOTS[si % SLOTS.length] }}
               />
               <span className="text-muted-foreground">{s.name}</span>
@@ -429,7 +457,11 @@ export default function TimeSeries({
                 {fmtV(last)}
                 {unitSuffix}
               </span>
-              <span className="text-muted-foreground">peak {fmtV(peak)}</span>
+              <span className="text-muted-foreground">
+                {legendStat === "both"
+                  ? `low ${fmtV(low)} · peak ${fmtV(peak)}`
+                  : `${legendStat} ${fmtV(legendStat === "low" ? low : peak)}`}
+              </span>
             </span>
           );
         })}
@@ -493,6 +525,7 @@ export default function TimeSeries({
                 zeroBased={zeroBased}
                 statLabel={statLabel}
                 showBand={showBand}
+                legendStat={legendStat}
                 id={`${id}-fs`}
                 hideExpand
               />

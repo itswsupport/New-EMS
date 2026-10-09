@@ -5,7 +5,9 @@ import TimeSeries from "@/components/TimeSeries";
 import Distribution from "@/components/Distribution";
 import IncomerBreakdown from "@/components/IncomerBreakdown";
 import LoadHeatmap from "@/components/LoadHeatmap";
+import HourlyBars from "@/components/HourlyBars";
 import { Panel, Notice } from "@/components/Panel";
+import InfoDisclosure from "@/components/InfoDisclosure";
 import DbError from "@/components/DbError";
 import EmptyPlant from "@/components/EmptyPlant";
 import { apparentEnergy, energy, fmt, power } from "@/lib/format";
@@ -18,6 +20,7 @@ import {
   distributionFor,
   energyVsLastMonth,
   energyVsYesterday,
+  hourlyConsumption,
   incomerBreakdown,
   loadHeatmap,
   metersOnline,
@@ -83,7 +86,7 @@ export default async function PlantRollup({
     // their hierarchy position is confirmed): nothing to break the energy down against.
     const soloMeter = !multiIncomer && childIds.length === 0;
 
-    const [kw, energyToday, pf, meters, plantSeries, byMeter, breakdown, dist, vsYest, vsMonth, heatmap, alarmSnaps] =
+    const [kw, energyToday, pf, meters, plantSeries, byMeter, breakdown, dist, vsYest, vsMonth, heatmap, hourly, alarmSnaps] =
       await Promise.all([
         plantActivePowerKw(plant, rootIds),
         plantEnergyKvah(plant, rootIds, win),
@@ -96,6 +99,7 @@ export default async function PlantRollup({
         energyVsYesterday(plant, rootIds),
         energyVsLastMonth(plant, rootIds),
         loadHeatmap(plant, rootIds, 14),
+        hourlyConsumption(plant, rootIds),
         alarmSnapshots(plant, topo.pollableIds),
       ]);
     const alarms = evaluateAlarms(alarmSnaps);
@@ -134,37 +138,6 @@ export default async function PlantRollup({
           </Notice>
         )}
 
-        <Notice>
-          {multiIncomer ? (
-            <span>
-              <strong className="font-medium text-foreground">
-                Plant totals sum the {rootIds.length} incomers ({rootIds.join(", ")}).
-              </strong>{" "}
-              These are independent utility incomers — their feeds don&apos;t overlap, so
-              the plant total is their sum, not a double-count. Any sub-meters sit
-              downstream of an incomer and are already inside its reading.
-            </span>
-          ) : soloMeter ? (
-            <span>
-              <strong className="font-medium text-foreground">
-                Totals are <code className="normal-case">{mainId}</code>&apos;s reading.
-              </strong>{" "}
-              It is the only meter shown for this plant, so the figures are exactly what
-              it measures. Any other meters are hidden until their place in the hierarchy
-              is confirmed — add or unhide them to see a breakdown.
-            </span>
-          ) : (
-            <span>
-              <strong className="font-medium text-foreground">
-                Totals are the incomer&apos;s, not the sum of all meters.
-              </strong>{" "}
-              <code className="normal-case">{mainId}</code> is the utility incomer and{" "}
-              {childIds.join(", ")} sit downstream of it, so their consumption is already
-              inside its reading. Summing all of them would double-count.
-            </span>
-          )}
-        </Notice>
-
         {rangeTouchesCorruptWindow(win) && (
           <Notice>
             <span>
@@ -193,6 +166,7 @@ export default async function PlantRollup({
             label="Plant energy"
             value={e.value}
             unit={e.unit}
+            help="Total electrical energy the plant used this period. Shown in kVAh — the unit the utility bills on — alongside the kWh that did useful work."
             sub={`${eActive.value} ${eActive.unit} active (÷ PF) · ${winLabel(win)}`}
           />
           <StatTile
@@ -200,6 +174,7 @@ export default async function PlantRollup({
             value={pf === null ? "—" : fmt(pf, 3)}
             tone={pfTone}
             status={pfStatus}
+            help="How efficiently the plant uses the power it draws. 1.0 is perfect; below 0.9 the utility charges a penalty."
             sub="15-minute load-weighted"
           />
           <StatTile
@@ -281,12 +256,47 @@ export default async function PlantRollup({
           </Panel>
 
           <Panel
+            title="Hourly consumption — energy used per hour (kWh), last 24 h"
+            help="How much energy the plant used in each hour over the last 24 hours. Taller bars are busier hours — useful for spotting when your load peaks."
+            span="col-span-12"
+          >
+            <HourlyBars data={hourly} />
+          </Panel>
+
+          <Panel
             title="Load pattern — average kW by hour (IST), last 14 days"
             span="col-span-12"
           >
             <LoadHeatmap data={heatmap} />
           </Panel>
         </div>
+
+        {/* How the plant totals are computed — a quiet, collapsed note at the foot,
+            not an always-on amber banner competing with the numbers above. */}
+        <InfoDisclosure summary="How plant totals are calculated">
+          {multiIncomer ? (
+            <p>
+              <strong className="text-foreground">Plant totals sum the {rootIds.length} incomers
+              ({rootIds.join(", ")}).</strong> These are independent utility incomers — their
+              feeds don&apos;t overlap, so the plant total is their sum, not a double-count. Any
+              sub-meters sit downstream of an incomer and are already inside its reading.
+            </p>
+          ) : soloMeter ? (
+            <p>
+              <strong className="text-foreground">Totals are {mainId}&apos;s reading.</strong> It
+              is the only meter shown for this plant, so the figures are exactly what it measures.
+              Any other meters are hidden until their place in the hierarchy is confirmed — add or
+              unhide them to see a breakdown.
+            </p>
+          ) : (
+            <p>
+              <strong className="text-foreground">Totals are the incomer&apos;s, not the sum of
+              all meters.</strong> {mainId} is the utility incomer and {childIds.join(", ")} sit
+              downstream of it, so their consumption is already inside its reading. Summing all of
+              them would double-count.
+            </p>
+          )}
+        </InfoDisclosure>
       </>
     );
   } catch (err) {
