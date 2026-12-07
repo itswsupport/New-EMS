@@ -193,3 +193,74 @@ devices:
     plant: plant01
     parent: meter11
     registers: *elite103
+
+  # ---- Schneider EasyLogic EM6400NG ------------------------------------------
+  # Confirmed by a live read on 2026-12-07 (slaves 5 and 6, ingestion stopped).
+  # The meter identifies itself as "Schneider Electric / EM6400NG" (FC43).
+  #
+  # ADDRESSES are Schneider's register number MINUS 1 (register 3060 -> 3059).
+  # float32, high word first = ABCD (the default). A float cannot be half-read:
+  # a 1-register read returns exception 3.
+  #
+  # UNITS: power is kW / kVA / kVAr and energy is kWh / kVArh, so both take
+  # scale: 1000 to store W / Wh like every other meter. Checked per phase against
+  # V x I x PF (236.9 V x 125.9 A x 0.776 = 23.1 kW; the meter read 23.16) and
+  # against the counters' 0.001 resolution (kWh in 1 Wh steps).
+  #
+  # KNOWN LIMITS — each needs a platform change, not a config change:
+  #  - power_factor is Schneider's 4-quadrant encoding: a LEADING load reads
+  #    between 1 and 2 (true PF = 2 - value). The validator marks any PF outside
+  #    -1..1 as BAD quality, so a leading load would flag the whole row.
+  #  - Current THD (register 21300, address 21299) is left UNMAPPED: it read
+  #    55-68 % and can pass 100 % at light load, which the validator (0..100)
+  #    would also mark BAD.
+  #  - active_energy is a float32: above 2,097,152 kWh it moves in 0.25 kWh steps.
+  # Also on the meter, unmapped: apparent energy kVAh at register 2716 (address
+  # 2715) — the counter a kVAh bill is built from; and peak ACTIVE demand at 3770.
+  #
+  # The live source of truth is the Postgres `device` registry; this entry mirrors
+  # the meter05 row there and is what the yaml fallback would poll.
+  - id: meter05          # incomer (own supply) — no parent
+    slave: 5
+    tenant: rucha-engineers
+    plant: plant01
+    registers: &em6400ng
+      # system aggregates
+      voltage:         { address: 3035 }                # L-N average
+      current:         { address: 3009 }                # average
+      active_power:    { address: 3059, scale: 1000 }   # kW -> W
+      apparent_power:  { address: 3075, scale: 1000 }   # kVA -> VA
+      reactive_power:  { address: 3067, scale: 1000 }   # kVAr -> VAr
+      power_factor:    { address: 3083 }                # 4-quadrant, see above
+      frequency:       { address: 3109 }
+      active_energy:   { address: 2699, scale: 1000 }   # delivered, kWh -> Wh
+      reactive_energy: { address: 2707, scale: 1000 }   # delivered (inductive), kVArh -> VArh
+      # per-phase voltage (L-N) / current
+      voltage_l1:      { address: 3027 }
+      voltage_l2:      { address: 3029 }
+      voltage_l3:      { address: 3031 }
+      current_l1:      { address: 2999 }
+      current_l2:      { address: 3001 }
+      current_l3:      { address: 3003 }
+      # per-phase active power / power factor
+      active_power_l1: { address: 3053, scale: 1000 }
+      active_power_l2: { address: 3055, scale: 1000 }
+      active_power_l3: { address: 3057, scale: 1000 }
+      power_factor_l1: { address: 3077 }
+      power_factor_l2: { address: 3079 }
+      power_factor_l3: { address: 3081 }
+      # power quality — voltage THD, phase A to neutral
+      voltage_thd:     { address: 21329 }
+      # billed demand — peak apparent power demand, kVA -> VA
+      maximum_demand:  { address: 3801, scale: 1000 }
+
+  # Slave 6 is a second EM6400NG and answers on this bus, but it is NOT added:
+  # its CTs are on the wrong phases. On 2026-12-07 the three phases read
+  # +0.19 kW, +8.67 kW and -8.07 kW (0.78 kW total) while carrying 29.4 kVA, and
+  # its lifetime counters show 2,208 kWh against 62,526 kVAh. Voltage, current
+  # and kVA are right; kW, kWh and PF are not. Once it is rewired, add:
+  #   - id: meter06
+  #     slave: 6
+  #     tenant: rucha-engineers
+  #     plant: plant01
+  #     registers: *em6400ng

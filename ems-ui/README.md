@@ -49,9 +49,9 @@ Tear the forwarder down when you're finished: `docker rm -f pg-forward`.
 `postgres:5432` directly and no forwarding is needed:
 
 ```bash
-cd /opt/ems-edge-platform
+cd -P /opt/ems-edge-platform   # -P: follow the symlink, or ../ems-ui resolves to /opt/ems-ui
 docker compose -f docker-compose.yml -f docker-compose.prod.yml \
-               -f docker-compose.grafana.yml -f docker-compose.ui.yml up -d ui
+               -f docker-compose.grafana.yml -f docker-compose.ui.yml up -d --build ui
 ```
 
 Served on `:3500`. Unlike the dashboards, this is a real image — changing the UI
