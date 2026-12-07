@@ -1,4 +1,4 @@
-import Filters, { type DayPreset } from "@/components/Filters";
+import Filters from "@/components/Filters";
 import ServerDataTable from "@/components/ServerDataTable";
 import TimeSeries from "@/components/TimeSeries";
 import { Panel, Notice } from "@/components/Panel";
@@ -96,28 +96,17 @@ export default async function ReadingsPage({ searchParams }: { searchParams: Pro
   // Default window = the current shop day: the last 06:00 IST → now. A preset or
   // a custom from/to in the URL overrides it.
   const now = new Date();
-  const { win, isDefault, warnings, dayStart } = readingsWindow(sp, now);
+  const { win, isDefault, warnings } = readingsWindow(sp, now);
   const { fromTs, toTs } = resolveWin(win);
 
-  const prevStart = new Date(dayStart.getTime() - 86_400_000);
-  const dayPresets: DayPreset[] = [
-    { label: "Current", long: "Shop day so far", active: isDefault },
-    {
-      label: "Previous",
-      long: "Previous shop day",
-      from: istLocal(prevStart),
-      to: istLocal(dayStart),
-      active: sp.from === istLocal(prevStart) && sp.to === istLocal(dayStart),
-    },
-  ];
   const filters = {
     title: "Readings",
     range: typeof win === "string" ? win : "",
     warnings,
     windowFrom: istLocal(fromTs),
     windowTo: istLocal(toTs),
-    dayPresets,
-    dayPresetsLabel: "Shop day (6 am to 6 am)",
+    // The page opens on the shop day so far (06:00 → now); say so on the button.
+    rangeLabel: isDefault ? "Shop day so far" : undefined,
     refreshSeconds: windowIsLive(toTs, now) ? 30 : 0,
   };
 

@@ -85,6 +85,7 @@ export default function Filters({
   windowTo,
   dayPresets = [],
   dayPresetsLabel = "Day",
+  rangeLabel,
 }: {
   title: string;
   /** Active preset key; "" when the page is on a window that is not a preset. */
@@ -103,6 +104,8 @@ export default function Filters({
   /** Extra page-specific windows for the range menu, and the heading over them. */
   dayPresets?: DayPreset[];
   dayPresetsLabel?: string;
+  /** Overrides the range button's text (e.g. for a page's own default window). */
+  rangeLabel?: string;
 }) {
   const router = useRouter();
   const path = usePathname();
@@ -291,7 +294,9 @@ export default function Filters({
     };
   }, [openRange, openMeter]);
 
-  const rangeTriggerLabel = activeDay
+  const rangeTriggerLabel = rangeLabel
+    ? rangeLabel
+    : activeDay
     ? activeDay.long
     : isCustom
       ? "Hourly consumption"
