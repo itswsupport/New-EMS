@@ -146,53 +146,58 @@ devices:
   #
   # byteOrder CDAB throughout: the manual specifies "(LSR) - (MSR)", i.e. the
   # least-significant register first, the opposite of the LM1360's ABCD.
-  - id: meter03
-    slave: 3
-    tenant: rucha-engineers
-    plant: plant01
-    parent: meter11
-    registers: &elite103
-      # system aggregates
-      voltage:         { address: 106, byteOrder: CDAB }   # Vavg
-      current:         { address: 334, byteOrder: CDAB }   # avg current, firmware DPMTC30+
-      active_power:    { address: 148, byteOrder: CDAB }   # 3-phase W
-      apparent_power:  { address: 164, byteOrder: CDAB }   # 3-phase VA
-      reactive_power:  { address: 156, byteOrder: CDAB }   # 3-phase VAr
-      power_factor:    { address: 140, byteOrder: CDAB }   # QA, average PF
-      frequency:       { address: 172, byteOrder: CDAB }
-      # Energy. active = "Active Total - Import"; the manual duplicates 202 as
-      # Export and omits Import, but the 64-bit table (40600 Import, 40604
-      # Export) implies Import is 200. INFERRED — confirm it climbs with load.
-      active_energy:   { address: 200, byteOrder: CDAB }
-      # LAG = inductive. 230 is Lead/capacitive — the counter that reads ~zero on
-      # an inductive plant and made kVAh unusable on the LM1360s. Do not use 230.
-      reactive_energy: { address: 228, byteOrder: CDAB }
-      # per-phase voltage / current
-      voltage_l1:      { address: 100, byteOrder: CDAB }
-      voltage_l2:      { address: 102, byteOrder: CDAB }
-      voltage_l3:      { address: 104, byteOrder: CDAB }
-      current_l1:      { address: 114, byteOrder: CDAB }
-      current_l2:      { address: 116, byteOrder: CDAB }
-      current_l3:      { address: 118, byteOrder: CDAB }
-      # per-phase active power / power factor
-      active_power_l1: { address: 142, byteOrder: CDAB }
-      active_power_l2: { address: 144, byteOrder: CDAB }
-      active_power_l3: { address: 146, byteOrder: CDAB }
-      power_factor_l1: { address: 134, byteOrder: CDAB }
-      power_factor_l2: { address: 136, byteOrder: CDAB }
-      power_factor_l3: { address: 138, byteOrder: CDAB }
-      # power quality (R phase; the schema holds one THD per type)
-      voltage_thd:     { address: 178, byteOrder: CDAB }
-      current_thd:     { address: 184, byteOrder: CDAB }
-      # billed demand — "Demand Apparent Power - Total", VA
-      maximum_demand:  { address: 304, byteOrder: CDAB }
-
-  - id: meter02          # compressor
-    slave: 2
-    tenant: rucha-engineers
-    plant: plant01
-    parent: meter11
-    registers: *elite103
+  #
+  # NOT POLLED. meter03 and meter02 are hidden in the device registry (since
+  # 2026-09-15) and this whole block was removed from the server's copy of this
+  # file. The two entries are commented out here to match, so the yaml fallback
+  # polls exactly what the registry polls. Uncomment both to restore them.
+  # - id: meter03
+  #   slave: 3
+  #   tenant: rucha-engineers
+  #   plant: plant01
+  #   parent: meter11
+  #   registers: &elite103
+  #     # system aggregates
+  #     voltage:         { address: 106, byteOrder: CDAB }   # Vavg
+  #     current:         { address: 334, byteOrder: CDAB }   # avg current, firmware DPMTC30+
+  #     active_power:    { address: 148, byteOrder: CDAB }   # 3-phase W
+  #     apparent_power:  { address: 164, byteOrder: CDAB }   # 3-phase VA
+  #     reactive_power:  { address: 156, byteOrder: CDAB }   # 3-phase VAr
+  #     power_factor:    { address: 140, byteOrder: CDAB }   # QA, average PF
+  #     frequency:       { address: 172, byteOrder: CDAB }
+  #     # Energy. active = "Active Total - Import"; the manual duplicates 202 as
+  #     # Export and omits Import, but the 64-bit table (40600 Import, 40604
+  #     # Export) implies Import is 200. INFERRED — confirm it climbs with load.
+  #     active_energy:   { address: 200, byteOrder: CDAB }
+  #     # LAG = inductive. 230 is Lead/capacitive — the counter that reads ~zero on
+  #     # an inductive plant and made kVAh unusable on the LM1360s. Do not use 230.
+  #     reactive_energy: { address: 228, byteOrder: CDAB }
+  #     # per-phase voltage / current
+  #     voltage_l1:      { address: 100, byteOrder: CDAB }
+  #     voltage_l2:      { address: 102, byteOrder: CDAB }
+  #     voltage_l3:      { address: 104, byteOrder: CDAB }
+  #     current_l1:      { address: 114, byteOrder: CDAB }
+  #     current_l2:      { address: 116, byteOrder: CDAB }
+  #     current_l3:      { address: 118, byteOrder: CDAB }
+  #     # per-phase active power / power factor
+  #     active_power_l1: { address: 142, byteOrder: CDAB }
+  #     active_power_l2: { address: 144, byteOrder: CDAB }
+  #     active_power_l3: { address: 146, byteOrder: CDAB }
+  #     power_factor_l1: { address: 134, byteOrder: CDAB }
+  #     power_factor_l2: { address: 136, byteOrder: CDAB }
+  #     power_factor_l3: { address: 138, byteOrder: CDAB }
+  #     # power quality (R phase; the schema holds one THD per type)
+  #     voltage_thd:     { address: 178, byteOrder: CDAB }
+  #     current_thd:     { address: 184, byteOrder: CDAB }
+  #     # billed demand — "Demand Apparent Power - Total", VA
+  #     maximum_demand:  { address: 304, byteOrder: CDAB }
+  #
+  # - id: meter02          # compressor
+  #   slave: 2
+  #   tenant: rucha-engineers
+  #   plant: plant01
+  #   parent: meter11
+  #   registers: *elite103
 
   # ---- Schneider EasyLogic EM6400NG ------------------------------------------
   # Confirmed by a live read on 2026-12-07 (slaves 5 and 6, ingestion stopped).
