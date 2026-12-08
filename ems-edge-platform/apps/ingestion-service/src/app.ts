@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { AppEnv } from "@ems/config";
 import { resolveDevices } from "./devices.js";
+import { parseExtraListeners, planListeners } from "./listeners.js";
 import { createLogger, type Logger } from "@ems/logger";
 import { Metrics, StatsStore } from "@ems/observability";
 import { InMemoryBatchQueue } from "@ems/queue";
@@ -68,10 +69,26 @@ export async function createApp(env: AppEnv): Promise<App> {
     metrics.queueDepth.set(queue.size());
   };
 
-  const gateway = new GatewayServer(
+  // One listener per RS-485 bus. The main port polls every meter not routed
+  // elsewhere; each GATEWAY_EXTRA_LISTENERS port polls only the meters named
+  // for it. All listeners feed the same queue.
+  const plans = planListeners(
+    devices,
+    env.GATEWAY_LISTEN_PORT,
+    parseExtraListeners(env.GATEWAY_EXTRA_LISTENERS),
+  );
+  const gateways: GatewayServer[] = [];
+  const activeConnections = (): number =>
+    gateways.reduce((n, g) => n + g.activeConnections(), 0);
+  for (const plan of plans) {
+    logger.info(
+      { port: plan.port, devices: plan.devices.map((d) => d.id) },
+      "gateway listener planned",
+    );
+    gateways.push(new GatewayServer(
     {
       host: env.GATEWAY_LISTEN_HOST,
-      port: env.GATEWAY_LISTEN_PORT,
+      port: plan.port,
       maxConnections: env.MAX_CONNECTIONS,
       connectionTimeoutMs: env.CONNECTION_TIMEOUT_MS,
       rateLimitPerMin: env.CONNECTION_RATE_LIMIT_PER_MIN,
@@ -84,22 +101,23 @@ export async function createApp(env: AppEnv): Promise<App> {
       framing: env.MODBUS_FRAMING,
     },
     {
-      devices,
+      devices: plan.devices,
       sink,
       hooks,
       log: logger,
       onOpen: (id, remote) => {
         stats.connectionOpened(id, remote);
         metrics.connectionsAccepted.inc();
-        metrics.activeConnections.set(gateway.activeConnections());
+        metrics.activeConnections.set(activeConnections());
       },
       onClose: (id, reason) => {
         stats.connectionClosed(id);
         metrics.connectionsClosed.inc({ reason });
-        metrics.activeConnections.set(gateway.activeConnections());
+        metrics.activeConnections.set(activeConnections());
       },
     },
-  );
+    ));
+  }
 
   // --- HTTP API -------------------------------------------------------------
   const version: VersionInfo = {
@@ -108,14 +126,14 @@ export async function createApp(env: AppEnv): Promise<App> {
     nodeVersion: process.version,
     commit: process.env["GIT_COMMIT"] ?? "unknown",
   };
-  const readiness = new SystemReadiness(db, () => gateway.activeConnections() >= 0);
+  const readiness = new SystemReadiness(db, () => activeConnections() >= 0);
   let api: FastifyInstance | null = null;
 
   return {
     logger,
 
     async start(): Promise<void> {
-      await gateway.listen();
+      for (const g of gateways) await g.listen();
       api = await buildApiServer(
         {
           host: env.API_HOST,
@@ -140,7 +158,7 @@ export async function createApp(env: AppEnv): Promise<App> {
     // Ordered shutdown: stop accepting/polling → drain queue → close DB → close API.
     async stop(reason: string): Promise<void> {
       logger.info({ reason }, "shutdown initiated");
-      await gateway.close();
+      await Promise.all(gateways.map((g) => g.close()));
       await queue.close(); // flushes remaining buffered records
       await db.$disconnect();
       if (api) await api.close();

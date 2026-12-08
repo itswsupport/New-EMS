@@ -27,6 +27,10 @@ export const envSchema = z.object({
   // Gateway TCP listener
   GATEWAY_LISTEN_HOST: z.string().default("0.0.0.0"),
   GATEWAY_LISTEN_PORT: int(4196, 1),
+  // Extra listeners for gateways on OTHER RS-485 buses: `port=id,id;port=id`.
+  // A meter named here is polled only on gateways dialling that port; all other
+  // meters stay on GATEWAY_LISTEN_PORT. Example: 4197=meter15,meter16,meter18
+  GATEWAY_EXTRA_LISTENERS: z.string().default(""),
   MAX_CONNECTIONS: int(512, 1),
   CONNECTION_TIMEOUT_MS: int(30_000, 1000),
   CONNECTION_RATE_LIMIT_PER_MIN: int(120, 1),

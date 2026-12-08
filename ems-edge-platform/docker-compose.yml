@@ -118,6 +118,9 @@ services:
       # Gateway listener: must stay reachable on the LAN (the X5050 dials in).
       # Restrict the SOURCE IP at the firewall, not here.
       - "${GATEWAY_BIND_IP:-0.0.0.0}:${GATEWAY_HOST_PORT:-4196}:${GATEWAY_LISTEN_PORT:-4196}"
+      # Second gateway (another RS-485 bus) — see GATEWAY_EXTRA_LISTENERS. The
+      # app only binds this port when that variable names it.
+      - "${GATEWAY_BIND_IP:-0.0.0.0}:${GATEWAY_EXTRA_PORT:-4197}:${GATEWAY_EXTRA_PORT:-4197}"
       # HTTP API / Prometheus: loopback ONLY by default (it exposes /config).
       - "${API_BIND_IP:-127.0.0.1}:${API_HOST_PORT:-8080}:${API_PORT:-8080}"
     networks:
