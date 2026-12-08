@@ -269,3 +269,45 @@ devices:
   #     tenant: rucha-engineers
   #     plant: plant01
   #     registers: *em6400ng
+
+  # ---- Schneider EM6436H (dual-source) — slaves 15, 16, 18 -------------------
+  # Device id string "Schneider Electric | EM6436 | 1030". Same addressing as
+  # the EM6400NG above (register - 1, float32 ABCD, kW/kWh -> x1000), but a
+  # smaller set: a live read on 2026-12-08 returned NaN for kVA (3075),
+  # kVAr (3067), kVArh (2707), kVAh (2715), THD (21329/21299) and demand
+  # (3801/3769), so none of those are mapped.
+  # NOTE 2026-12-08: meter18 is HIDDEN in the Postgres registry. It answers
+  # through gateway 192.168.6.55, but the platform's poller got no reply from
+  # slave 18 and every meter stalled. Do not un-hide it until the poller has a
+  # path to the bus the EM6436H meters are on; then uncomment this entry.
+  # - id: meter18          # Compressor 2 — incomer (own supply), no parent
+  #   slave: 18
+  #   tenant: rucha-engineers
+  #   plant: plant01
+  #   registers: &em6436h
+  #     voltage:         { address: 3035 }                # L-N average
+  #     current:         { address: 3009 }                # average
+  #     active_power:    { address: 3059, scale: 1000 }   # kW -> W
+  #     power_factor:    { address: 3083 }
+  #     frequency:       { address: 3109 }
+  #     active_energy:   { address: 2699, scale: 1000 }   # kWh -> Wh
+  #     voltage_l1:      { address: 3027 }
+  #     voltage_l2:      { address: 3029 }
+  #     voltage_l3:      { address: 3031 }
+  #     current_l1:      { address: 2999 }
+  #     current_l2:      { address: 3001 }
+  #     current_l3:      { address: 3003 }
+  #     active_power_l1: { address: 3053, scale: 1000 }
+  #     active_power_l2: { address: 3055, scale: 1000 }
+  #     active_power_l3: { address: 3057, scale: 1000 }
+  #     power_factor_l1: { address: 3077 }
+  #     power_factor_l2: { address: 3079 }
+  #     power_factor_l3: { address: 3081 }
+
+  # Slaves 15 (Cargo solar) and 16 (Silencer shop solar) are EM6436H too and
+  # answer on this bus, but are NOT added: on 2026-12-08 both read phase A
+  # power positive and phases B and C negative at half the size (15: +10.65,
+  # -5.35, -5.45 kW; 16: +13.74, -6.74, -6.96 kW) with balanced currents — the
+  # B and C CTs are swapped. kW, kWh and PF read about one third low until
+  # that is rewired. They measure generation: decide how they count in the
+  # plant total before adding them with `registers: *em6436h`.
