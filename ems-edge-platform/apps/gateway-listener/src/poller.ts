@@ -21,6 +21,39 @@ export interface PollerOptions {
 /** Modbus caps a single read at 125 registers. */
 const MAX_BLOCK_REGISTERS = 125;
 
+/**
+ * A slave that has not answered anything yet in this poll is given up for the
+ * cycle once this many requests drew no reply at all (every attempt timed out).
+ *
+ * Without it an absent meter pays every request x every attempt x the timeout:
+ * an EM6436H map is 8 blocks + 18 per-register fallbacks, x 3 attempts x 3 s =
+ * about 4 minutes per cycle, during which no other meter on the line is read
+ * (2026-12-08: adding an unwired meter18 stopped all readings). Two requests
+ * rather than one, so a meter that silently ignores only its first register is
+ * not taken for absent.
+ */
+const ABSENT_AFTER_SILENT_REQUESTS = 2;
+
+/** Gateway exceptions meaning "the serial device did not answer". */
+const GATEWAY_NO_REPLY = new Set([0x0a, 0x0b]);
+
+/** Per-device bookkeeping for one poll. */
+interface PollState {
+  /** Attempts per request. A slave already failing gets one (no retries). */
+  readonly attempts: number;
+  /** The slave itself answered something in this poll (data, exception, bad CRC). */
+  heard: boolean;
+  /** Requests that drew no reply on any attempt, counted while nothing is heard. */
+  silent: number;
+}
+
+const isAbsent = (s: PollState): boolean =>
+  !s.heard && s.silent >= ABSENT_AFTER_SILENT_REQUESTS;
+
+/** The Modbus exception code of a parse error, or -1 if it is not an exception. */
+const exceptionCode = (error: unknown): number =>
+  error instanceof ModbusExceptionError ? Number(error.context["exceptionCode"] ?? -1) : -1;
+
 /** One request covering a contiguous run, plus the registers it satisfies. */
 interface ReadBlock {
   readonly address: number;
@@ -164,18 +197,34 @@ export class DevicePoller {
 
   /** Poll one device. Returns true if it produced usable data (quality != BAD). */
   async #pollDevice(device: ResolvedDevice): Promise<boolean> {
+    // A slave whose last poll produced nothing gets no retries: if it is absent
+    // each request costs one timeout, not (retries + 1). One good poll restores them.
+    const state: PollState = {
+      attempts: (this.#failures.get(device.slave) ?? 0) > 0 ? 1 : this.opts.maxRetries + 1,
+      heard: false,
+      silent: 0,
+    };
     // Read only the registers not in per-register cooldown; cooled ones read
     // null (skipped this cycle, re-probed when their cooldown expires).
     const active = device.registers.filter((r) => !this.#regCooling(device.slave, r.address));
     const readings: MetricReading[] = active.length
       ? device.batch
-        ? await this.#readBlocks(device, active)
-        : await this.#readEach(device.slave, active)
+        ? await this.#readBlocks(device, active, state)
+        : await this.#readEach(device.slave, active, state)
       : [];
     for (const reg of device.registers) {
       if (this.#regCooling(device.slave, reg.address)) readings.push({ metric: reg.metric, value: null });
     }
-    this.#updateRegisterBreakers(device, active, readings);
+    if (isAbsent(state)) {
+      // The whole slave is silent, so its registers say nothing about
+      // themselves: leave their breakers alone; the slave breaker handles it.
+      this.log.debug(
+        { slave: device.slave, device_id: device.id, silent_requests: state.silent },
+        "slave not answering — rest of this poll skipped",
+      );
+    } else {
+      this.#updateRegisterBreakers(device, active, readings);
+    }
 
     const record = mapReadingsToRecord(
       { deviceId: device.id, tenantId: device.tenant, plantId: device.plant },
@@ -269,12 +318,17 @@ export class DevicePoller {
   async #readBlocks(
     device: ResolvedDevice,
     registers: readonly ResolvedRegister[],
+    state: PollState,
   ): Promise<MetricReading[]> {
     const blocks = planReadBlocks(registers, this.opts.maxRegisterGap ?? 0);
     const readings: MetricReading[] = [];
 
     for (const block of blocks) {
-      const payload = await this.#readRegister(device.slave, block.address, block.quantity);
+      if (isAbsent(state)) {
+        for (const reg of block.registers) readings.push({ metric: reg.metric, value: null });
+        continue;
+      }
+      const payload = await this.#readRegister(device.slave, block.address, block.quantity, state);
 
       if (!payload) {
         // A whole block failing would null every metric in it, which is a much
@@ -283,7 +337,7 @@ export class DevicePoller {
           { device_id: device.id, address: block.address, quantity: block.quantity },
           "block read failed, falling back to per-register",
         );
-        readings.push(...(await this.#readEach(device.slave, block.registers)));
+        readings.push(...(await this.#readEach(device.slave, block.registers, state)));
         continue;
       }
 
@@ -304,10 +358,15 @@ export class DevicePoller {
   async #readEach(
     slave: number,
     registers: readonly ResolvedRegister[],
+    state: PollState,
   ): Promise<MetricReading[]> {
     const readings: MetricReading[] = [];
     for (const reg of registers) {
-      const value = await this.#readRegister(slave, reg.address, reg.quantity);
+      if (isAbsent(state)) {
+        readings.push({ metric: reg.metric, value: null });
+        continue;
+      }
+      const value = await this.#readRegister(slave, reg.address, reg.quantity, state);
       if (!value) {
         // Nothing came back after every retry. Counted here, on the terminal
         // path, so an absent slave is a number instead of silence — a block
@@ -334,18 +393,32 @@ export class DevicePoller {
     return null;
   }
 
-  /** Read one register group with retry; returns payload bytes or null on failure. */
-  async #readRegister(slave: number, address: number, quantity: number): Promise<Uint8Array | null> {
+  /**
+   * Read one register group with retry; returns payload bytes or null on failure.
+   * Notes in `state` whether the slave answered at all, so an absent slave can be
+   * given up after a couple of requests instead of paying for every register.
+   */
+  async #readRegister(
+    slave: number,
+    address: number,
+    quantity: number,
+    state: PollState,
+  ): Promise<Uint8Array | null> {
     const request = this.codec.buildReadHoldingRequest(slave, address, quantity);
     const expected = this.codec.expectedReadResponseLength(quantity);
+    let replied = false;
 
-    for (let attempt = 0; attempt <= this.opts.maxRetries; attempt++) {
+    for (let attempt = 0; attempt < state.attempts; attempt++) {
       try {
         const frame = await this.transactor.transact(request, expected, this.opts.timeoutMs);
         const parsed = this.codec.parseReadResponse(frame, slave);
         if (parsed.ok) {
+          state.heard = true;
           return parsed.value.data;
         }
+        // Any answer proves the slave is there, except a gateway saying the
+        // serial device did not respond (exception 0x0A/0x0B).
+        if (!GATEWAY_NO_REPLY.has(exceptionCode(parsed.error))) replied = true;
         this.#accountError(parsed.error, slave); // retry on CRC/exception/short frame
       } catch (cause) {
         this.log.debug(
@@ -354,6 +427,8 @@ export class DevicePoller {
         );
       }
     }
+    if (replied) state.heard = true;
+    else if (!state.heard) state.silent++;
     return null;
   }
 
