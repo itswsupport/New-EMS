@@ -5,7 +5,7 @@ import { Panel } from "@/components/Panel";
 import InfoDisclosure from "@/components/InfoDisclosure";
 import DbError from "@/components/DbError";
 import EmptyPlant from "@/components/EmptyPlant";
-import { getTopology } from "@/lib/topology";
+import { getTopology, meterNames } from "@/lib/topology";
 import { getSelectedPlant } from "@/lib/plant";
 import {
   bucketLabel,
@@ -81,6 +81,7 @@ export default async function PowerQuality({
           title="Power Quality"
           range={rangeForUi}
           meters={allIds}
+          meterNames={meterNames(topo)}
           warnings={warnings}
         />
 

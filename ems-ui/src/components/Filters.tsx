@@ -78,6 +78,7 @@ export default function Filters({
   title,
   range,
   meters,
+  meterNames = {},
   meter,
   warnings = [],
   refreshSeconds = 30,
@@ -91,6 +92,9 @@ export default function Filters({
   /** Active preset key; "" when the page is on a window that is not a preset. */
   range: string;
   meters?: string[];
+  /** Device id → display name for the meter menu. The URL keeps ids; a meter
+      with no name here is shown by its id. */
+  meterNames?: Record<string, string>;
   meter?: string;
   /** Requests that were ignored, e.g. ?range=bogus — never fail silently. */
   warnings?: string[];
@@ -407,7 +411,7 @@ export default function Filters({
             {openMeter && (
               <div
                 role="menu"
-                className="absolute left-0 top-full z-30 mt-1.5 max-h-72 w-44 overflow-auto rounded-lg border border-border bg-card p-1.5 shadow-lg"
+                className="absolute left-0 top-full z-30 mt-1.5 max-h-72 w-64 overflow-auto rounded-lg border border-border bg-card p-1.5 shadow-lg"
               >
                 <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[11px] hover:bg-secondary">
                   <input
@@ -419,20 +423,30 @@ export default function Filters({
                   <span className="font-medium">Select all</span>
                 </label>
                 <div className="my-1 border-t border-border" />
-                {meterList.map((m) => (
-                  <label
-                    key={m}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[11px] hover:bg-secondary"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={allMetersSelected || selectedMeters.includes(m)}
-                      onChange={() => toggleMeter(m)}
-                      style={{ accentColor: "var(--brand)" }}
-                    />
-                    <span className="normal-case">{m}</span>
-                  </label>
-                ))}
+                {meterList.map((m) => {
+                  // Name first, id underneath: the name is what people know the
+                  // meter by, the id is what the table and the URL use.
+                  const name = meterNames[m]?.trim() || m;
+                  return (
+                    <label
+                      key={m}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[11px] hover:bg-secondary"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={allMetersSelected || selectedMeters.includes(m)}
+                        onChange={() => toggleMeter(m)}
+                        style={{ accentColor: "var(--brand)" }}
+                      />
+                      <span className="min-w-0 normal-case">
+                        <span className="block break-words">{name}</span>
+                        {name !== m && (
+                          <span className="block text-[10px] text-muted-foreground">{m}</span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             )}
           </div>

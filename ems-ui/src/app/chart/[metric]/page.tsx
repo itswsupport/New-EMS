@@ -5,7 +5,7 @@ import DataTable from "@/components/DataTable";
 import { Panel } from "@/components/Panel";
 import DbError from "@/components/DbError";
 import { fmt, istDateTime } from "@/lib/format";
-import { getTopology, type Topology } from "@/lib/topology";
+import { getTopology, meterNames, type Topology } from "@/lib/topology";
 import { getSelectedPlant } from "@/lib/plant";
 import { bucketLabel, winLabel, windowFromParams } from "@/lib/queries";
 import { chartBySlug, pivotSeries } from "@/lib/charts";
@@ -68,6 +68,7 @@ export default async function ChartTablePage({
           title={title}
           range={rangeForUi}
           meters={def.needsMeter ? topo.allIds : undefined}
+          meterNames={meterNames(topo)}
           meter={def.needsMeter ? meter : undefined}
           warnings={warnings}
           refreshSeconds={30}

@@ -5,7 +5,7 @@ import { Panel, Notice } from "@/components/Panel";
 import DbError from "@/components/DbError";
 import EmptyPlant from "@/components/EmptyPlant";
 import { fmt, istDateTime } from "@/lib/format";
-import { getTopology, PLANT_DEFAULTS } from "@/lib/topology";
+import { getTopology, meterNames, PLANT_DEFAULTS } from "@/lib/topology";
 import { getSelectedPlant } from "@/lib/plant";
 import {
   BLOCK_WINDOW_MAX_DAYS,
@@ -365,7 +365,7 @@ export default async function ReadingsPage({ searchParams }: { searchParams: Pro
 
     return (
       <>
-        <Filters {...filters} meters={allIds} />
+        <Filters {...filters} meters={allIds} meterNames={meterNames(topo)} />
 
         {(partial > 0 || missing > 0 || startsLate) && (
           <Notice>

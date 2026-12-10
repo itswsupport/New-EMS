@@ -4,7 +4,7 @@ import TimeSeries from "@/components/TimeSeries";
 import { Panel } from "@/components/Panel";
 import DbError from "@/components/DbError";
 import EmptyPlant from "@/components/EmptyPlant";
-import { getTopology } from "@/lib/topology";
+import { getTopology, meterNames } from "@/lib/topology";
 import { getSelectedPlant } from "@/lib/plant";
 import {
   apparentPowerByMeter,
@@ -91,6 +91,7 @@ export default async function Overview({
           title="Overview"
           range={rangeForUi}
           meters={allIds}
+          meterNames={meterNames(topo)}
           meter={meter}
           warnings={warnings}
         />

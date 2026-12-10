@@ -392,6 +392,11 @@ export async function getTopology(plantId?: string): Promise<Topology> {
   };
 }
 
+/** Device id → display name, for menus that show names but keep ids in the URL. */
+export function meterNames(topo: Topology): Record<string, string> {
+  return Object.fromEntries(topo.nodes.map((n) => [n.id, n.displayName]));
+}
+
 /** Plant ids that have at least one device in the registry — i.e. real, set-up
     plants. Used to choose a sensible default plant (one with data) over an empty
     placeholder, without hardcoding a specific plant id. */
